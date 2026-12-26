@@ -589,7 +589,7 @@ const TORSO = {                                              // an open doctor's
    Local origin = the ground point between the feet. */
 const BW = 280, BH = 226, OX = 140, OY = 184;
 const buf = new Uint32Array(BW * BH), bufImg = new ImageData(BW, BH), bufOut = new Uint32Array(bufImg.data.buffer);
-const bufCanvas = makeCanvas(BW, BH), bctx = bufCanvas.getContext('2d');
+const bufRing = Array.from({ length: 8 }, () => makeCanvas(BW, BH)); let bufTurn = 0, bufCanvas = bufRing[0];   // a fresh canvas per figure: iPhones copy canvases late, and one shared canvas gave two Daisies
 let flip = 1, lying = false, clipY = 999, sinkY = 0, bx0 = BW, bx1 = 0, by0 = BH, by1 = 0;   // the touched area, so only that is outlined
 function px(x, y, c) {
   if (lying) [x, y] = [y + 14, x - 3];                       // fallen body: the sprite on its side
@@ -634,7 +634,7 @@ function finishSprite(tint, fade = 0) {                                 // 1px d
     const i = y * BW + x;
     if (!buf[i] && (buf[i - 1] || buf[i + 1] || buf[i - BW] || buf[i + BW])) bufOut[i] = P.O;
   }
-  bctx.putImageData(bufImg, 0, 0); bx0 = BW; bx1 = 0; by0 = BH; by1 = 0;
+  bufTurn = (bufTurn + 1) % bufRing.length; bufCanvas = bufRing[bufTurn]; bufCanvas.getContext('2d').putImageData(bufImg, 0, 0); bx0 = BW; bx1 = 0; by0 = BH; by1 = 0;
 }
 
 function drawShadow(ix, iy, r) {
