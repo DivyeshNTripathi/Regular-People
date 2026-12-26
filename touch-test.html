@@ -167,6 +167,7 @@ const Touch = {
   down(e) {
     if (e.pointerType !== 'mouse' || this.forced) this.set(true); else if (!this.coarse) this.set(false); if (!this.on) return; if (this.fingers.has(e.pointerId)) this.up(e, true);   // its lift was never reported
     const f = { role: 'none' }, x = e.clientX, y = e.clientY, t = e.timeStamp; this.fingers.set(e.pointerId, f); if (this.sideways) return;
+    if (Title.on && Title.waiting) { f.role = 'wake'; return; }
     if (paused || Title.on) { f.role = 'menu'; const i = Menu.hit(e); if (i >= 0) Menu.sel = i; return; }
     if (onPauseButton(e)) { setPaused(true); return; }
     if (Memories.now) { Input.push(t, true, 'Space'); Input.push(t, false, 'Space'); return; }
@@ -180,6 +181,7 @@ const Touch = {
     const f = this.fingers.get(e.pointerId); if (!f) return; this.fingers.delete(e.pointerId); const t = e.timeStamp;
     if (f.role === 'stick') { this.steer(-1, t); this.moveStick(...this.stick.home, ...this.stick.home); }
     else if (f.role === 'button') { Input.push(t, false, f.b.code); for (const c of f.b.el) c.classList.remove('on'); }
+    else if (f.role === 'wake') { if (!lost) Title.wake(); }
     else if (f.role === 'menu' && !lost && (paused || Title.on)) { if (!Title.on && onPauseButton(e)) setPaused(false); else Menu.choose(Menu.hit(e)); this.full(); }
   },
   full() {                                                    // once, on phones that allow it: the whole screen, sideways
@@ -256,6 +258,10 @@ const Menu = {
   },
   draw() {
     const cover = Title.on, small = this.small, wide = small ? 62 : cover ? 105 : 130, tall = small ? 11 : 18, big = (s, y, k, col, x = W / 2) => { const img = textImage(s.toUpperCase(), col, true); ctx.imageSmoothingEnabled = false; ctx.drawImage(img, Math.round(x - img.width * k / 2), y, img.width * k, img.height * k); ctx.imageSmoothingEnabled = true; };
+    if (cover && Title.waiting) {                            // nothing to choose yet: one tap brings the music and the menu
+      const w = Touch.on ? 105 : 118, y = 206; ctx.globalAlpha = 0.78; ctx.fillStyle = '#1d1533'; ctx.fillRect(W / 2 - w, y, w * 2, 34); ctx.globalAlpha = 1; ctx.fillStyle = '#dc3f4d'; ctx.fillRect(W / 2 - w, y, 2, 34); ctx.fillStyle = '#9b7cf0'; ctx.fillRect(W / 2 + w - 2, y, 2, 34);
+      big(Touch.on ? 'Tap to begin' : 'Press any key', y + 10, 2, time % 1.5 < 0.95 ? '#ffe2a0' : '#ffffff'); return;
+    }
     if (cover) { if (this.page !== 'main' && !Touch.on) { ctx.globalAlpha = 0.62; ctx.fillStyle = '#120c22'; const y0 = this.rowY(0) - (small ? 7 : 9); ctx.fillRect(W / 2 - wide - (small ? 4 : 7), y0, (wide + (small ? 4 : 7)) * 2, this.rowY(this.items().length - 1) + (small ? 12 : 22) - y0); ctx.globalAlpha = 1; } }
     else big({ main: 'Paused', levels: 'Level select', practice: 'Practice' }[this.page], Touch.on ? 62 : 74, 3, '#e6ebee');
     if (Touch.on) {
@@ -277,6 +283,7 @@ function onPauseButton(e) {
 }
 addEventListener('keydown', e => {
   if (Touch.on && !Touch.coarse && !Touch.forced) Touch.set(false);   // back at the keyboard
+  if (Title.on && Title.waiting) { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(Escape|Tab|CapsLock|F\d+|(Shift|Control|Alt|Meta).*)$/.test(e.code)) return; e.preventDefault(); Title.wake(); return; }   // those keys do not count as permission for sound
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); if (!e.repeat) { if ((paused || Title.on) && Menu.page !== 'main' && e.code === 'Escape') Menu.back(); else setPaused(!paused); } return; }
   if (paused || Title.on) { if (!e.ctrlKey && !e.metaKey && !e.altKey) { if (GAME_KEYS.has(e.code) || /^Arrow|^Enter$/.test(e.code)) e.preventDefault(); Menu.key(e); } return; }
   if (e.ctrlKey || e.metaKey || e.altKey || !GAME_KEYS.has(e.code)) return;
@@ -287,7 +294,7 @@ addEventListener('keyup', e => {
   Input.push(e.timeStamp, false, e.code);
   if (e.code.startsWith('Shift') && !e.shiftKey) { Input.push(e.timeStamp, false, 'ShiftLeft'); Input.push(e.timeStamp, false, 'ShiftRight'); }
 });
-addEventListener('mousedown', e => { if (Touch.on) return; Input.mouse = toGame(e); if (paused || Title.on) { if (e.button === 0) { if (!Title.on && onPauseButton(e)) setPaused(false); else Menu.choose(Menu.hit(e)); } return; } if (e.button === 0 && onPauseButton(e)) { setPaused(true); return; } if (e.button !== 1) Input.push(e.timeStamp, true, 'Mouse' + e.button); });
+addEventListener('mousedown', e => { if (Touch.on) return; Input.mouse = toGame(e); if (Title.on && Title.waiting) { Title.wake(); return; } if (paused || Title.on) { if (e.button === 0) { if (!Title.on && onPauseButton(e)) setPaused(false); else Menu.choose(Menu.hit(e)); } return; } if (e.button === 0 && onPauseButton(e)) { setPaused(true); return; } if (e.button !== 1) Input.push(e.timeStamp, true, 'Mouse' + e.button); });
 addEventListener('mouseup', e => { if (!Touch.on) Input.push(e.timeStamp, false, 'Mouse' + e.button); });
 addEventListener('blur', () => { Input.clear(); setPaused(true); if (Title.on && Music.ac) Music.ac.suspend(); }); addEventListener('focus', () => { if (Title.on && Music.ac) Music.start(); });   // looking away pauses too
 document.addEventListener('visibilitychange', () => { if (document.hidden) { Input.clear(); setPaused(true); if (Title.on && Music.ac) Music.ac.suspend(); } });
@@ -3217,6 +3224,8 @@ const COVER = (() => {
 })();
 const Title = {
   on: true, live: false, saved: null, t: 0, bits: [], orb: null, flash: [], K: 3, LEN: 204, SWING: 3, PIVOT: [130, 510], daisy: null, pup: { x: 120, dir: 1, mode: 'run', t: 0, pace: 0 }, flies: Array.from({ length: 5 }, (_, i) => ({ s: i * 2.3, c: i % 4 })),
+  /* Browsers stay silent until the first tap or key, so the very first one only starts the music; then the menu appears */
+  waiting: true, wake() { this.waiting = false; resumedAt = performance.now(); Music.start(); },
   /* From a fight: the fight waits exactly where it was */
   open() { this.saved = { songSteps, time }; this.live = true; this.on = true; paused = false; Menu.go('main', 0); this.begin(); resumedAt = performance.now(); Music.hush(); Music.start(); },
   begin() { this.t = 0; this.bits.length = this.flash.length = this.rockets.length = 0; this.orb = null; const d = this.daisy = Object.create(knight); d.scarfs = [new Scarf(8, 2.6, 0), new Scarf(6, 2.6, 2)]; Object.assign(d, { fx: 1, fy: 1, state: 'idle', stateTime: 0, swingDir: 1, flash: 0, vx: 0, vy: 0, stride: 0 }); this.place(); for (const s of d.scarfs) s.reset(d.x - 3, d.y - 17); },
