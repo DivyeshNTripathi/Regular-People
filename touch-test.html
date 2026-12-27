@@ -174,6 +174,7 @@ const Touch = {
     if (Memories.now) { Input.push(t, true, 'Space'); Input.push(t, false, 'Space'); return; }
     if (this.again) { const [gx, gy] = toGame(e); if (Math.abs(gx - W / 2) < 120 && gy > 300) { Input.push(t, true, 'KeyR'); Input.push(t, false, 'KeyR'); return; } }
     if (stage === 3) { if (this.fighting) { const busy = [...this.fingers.values()].map(q => q.code); f.code = TAPS.find(c => !busy.includes(c)); if (f.code) { f.role = 'tap'; Input.push(t, true, f.code); } } return; }   // the whole screen is one button; Run.thumb decides what it means
+    if (stage === 4) { Duel.tap(e); return; }
     let best = null, near = 1.3; if (this.fighting) for (const b of this.LAYOUT) { if (b.id === 'raise' && stage === 1) continue; const d = Math.hypot(x - b.x, y - b.y) / b.r; if (d < near) { near = d; best = b; } }   // near enough counts
     if (best) { f.role = 'button'; f.b = best; Input.push(t, true, best.code); for (const c of best.el) c.classList.add('on'); return; }
     if (x < innerWidth * 0.45 && ![...this.fingers.values()].some(q => q.role === 'stick')) { f.role = 'stick'; const m = this.stick.r * 0.6; this.moveStick(Math.max(x, m), y, x, y); }
@@ -197,7 +198,7 @@ const Touch = {
     const turn = this.on && this.sideways; if (turn && !paused && !Title.on) setPaused(true);
     const play = this.on && !paused && !Title.on && !Memories.now, call = play && (stage === 2 && enemy.state === 'staggered' && !enemy.called && player.state !== 'raise'), key = [this.on, turn, play, this.fighting, stage, call].join(); if (key === this.shown) return;
     this.shown = key; this.turn.style.display = turn ? 'flex' : 'none'; this.box.style.display = play ? 'block' : 'none'; if (!play) this.drop();
-    this.stick.base.style.display = this.stick.knob.style.display = stage === 3 ? 'none' : 'block';
+    this.stick.base.style.display = this.stick.knob.style.display = stage > 2 ? 'none' : 'block';
     for (const b of this.LAYOUT) b.el.forEach((c, s) => { c.style.display = this.fighting && s === stage - 1 && b.name[s] ? 'block' : 'none'; c.classList.toggle('call', call && b.id === 'raise'); });
   },
 };
@@ -4162,7 +4163,7 @@ const View3D = {
     addEventListener('resize', () => this.fit()); this.fit();
   },
   world(list) { const g = this.g, v = []; if (!g) return; for (const b of list) this.box(v, b.slice(0, 3), b.slice(3, 6), rgb(b[6]), b[7], b[7] === 5 ? ([x, y, z]) => [x, y - 0.045 * (z + 1700), z] : undefined); this.count = v.length / 10; g.bindBuffer(g.ARRAY_BUFFER, this.vao[0].b); g.bufferData(g.ARRAY_BUFFER, new Float32Array(v), g.STATIC_DRAW); },
-  fit() { if (!this.c) return; const r = screen.getBoundingClientRect(), d = devicePixelRatio || 1, c = this.c; c.style.left = r.left + 'px'; c.style.top = r.top + 'px'; c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; const w = Math.max(2, Math.round(r.width * d)), h = Math.max(2, Math.round(r.height * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } },
+  fit() { if (!this.c) return; const r = screen.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, Touch.on ? 2 : 9), c = this.c; c.style.left = r.left + 'px'; c.style.top = r.top + 'px'; c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; const w = Math.max(2, Math.round(r.width * d)), h = Math.max(2, Math.round(r.height * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } },
   show(on) { if (on) this.build(); if (this.c && on !== this.on) { this.on = on; this.c.style.display = on ? 'block' : 'none'; if (on) this.fit(); } },
   /* one box into the vertex list; `at` moves a corner from the box's own space into the world */
   box(v, [x, y, z], [a, b, c], col, kind = 0, at) {
@@ -4402,7 +4403,7 @@ const Match = {
   field() {
     const F = this.F = FIELDS[this.round], D = Duel; this.up = F.up || 0;
     D.walls = City.walls(this.round, F); View3D.world(D.walls);
-    Object.assign(D, { x: 0, z: 0, ox: 0, oz: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, zoom: 0, back: 0, cool: 0, loading: 0, ammo: OWM.clip, trigger: false, bits: [], marks: [], notes: [], trail: [] });
+    Object.assign(D, { x: 0, z: 0, ox: 0, oz: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, zoom: 0, back: 0, cool: 0, loading: 0, ammo: OWM.clip, trigger: false, bits: [], marks: [], notes: [], trail: [], next: null, ray: null, ring: null, early: 0 });
     Object.assign(this, { down: false, run: 0, R: null, V: null, G: null, dead: null, ghosts: [], lost: null, fell: 0 }); this.dogs = [];
     const n = MATCH.dogs[this.round], road = F.road, peeks = F.covers;
     for (let i = 0; i < n; i++) {                              // most of them play along Randy's road, the rest by the covers Vitaly likes
@@ -4410,7 +4411,13 @@ const Match = {
       const d = near ? { x: c[0] + (Math.random() < 0.5 ? -1 : 1) * (c[2] + 30), z: c[1] + 36, y: 0 } : { x: p[0], z: p[1] + 26 + Math.random() * 55, y: this.up };
       this.dogs.push({ ...d, ox: d.x, home: d.x, to: d.x, h: 0, oh: 0, vh: 0, wait: Math.random() * 2, who: i % 2 ? 'dog2' : 'dog1', dir: 1, id: i });
     }
-    Music.choke(); this.yell = -1; this.told = null; if (this.round < MATCH.told) this.run = Math.random() < 0.5 ? 1 : 0; this.tell(); this.enter('ready'); Music.gun('round');
+    Music.choke(); this.yell = -1; this.told = this.view = null; if (Touch.on) this.frame(); if (this.round < MATCH.told) this.run = Math.random() < 0.5 ? 1 : 0; this.tell(); this.enter('ready'); Music.gun('round');
+  },
+  /* touch only: the camera never moves. It is set so all of Randy's road and enough of Vitaly's hiding places are on the screen */
+  frame() {
+    const b = this.F.road.map(p => this.bearing(p[0], p[1])), mid = (Math.min(...b) + Math.max(...b)) / 2; this.view = null; const all = this.open().map(q => this.bearing(q.to, q.z) - mid); let half = Math.max(20, (Math.max(...b) - Math.min(...b)) / 2 + 5);
+    while (half < 42 && all.filter(a => Math.abs(a) < half - 3).length < 4) half += 1;
+    this.view = { mid, half, fov: Math.atan(Math.tan(half * Math.PI / 180) * 0.75) * 360 / Math.PI }; Object.assign(Duel, { yaw: mid * Math.PI / 180, pitch: -0.012, fov: this.view.fov, zoom: 0, back: 0, lastAt: null });
   },
   roadAt(u) { const r = this.F.road, L = r.slice(1).map((p, i) => Math.hypot(p[0] - r[i][0], p[1] - r[i][1])), all = L.reduce((a, b) => a + b); let s = clamp(u, 0, 1) * all; for (let i = 0; i < L.length; i++) { if (s <= L[i] || i === L.length - 1) { const k = s / L[i]; return [r[i][0] + (r[i + 1][0] - r[i][0]) * k, r[i][1] + (r[i + 1][1] - r[i][1]) * k, r[i + 1][0] - r[i][0], all]; } s -= L[i]; } },
   // --- who is standing where, for drawing and for hits
@@ -4437,19 +4444,19 @@ const Match = {
       for (let i = 0; i < 34; i++) D.burst([V.rx, 12 + i * 1.8, V.z], ['#d8362e', '#eef3fa', '#30384f', '#ffcf4a'][i % 4], 1); this.V = null; Music.gun(best.part === 'head' ? 'head' : 'kill'); Music.gun('scrap'); const ms = Math.round(V.charge * V.need * 1000); Music.choke(true); this.yell = -1; this.win(ms); return [(best.part === 'head' ? 'Headshot  ' : 'Vitaly down  ') + ms + ' ms', '#ffe2a0'];
     }
     if (wall < 1e8) { D.marks.push(at); if (D.marks.length > 24) D.marks.shift(); D.burst(at, '#d8c3a4', 7); }
-    const T = G ? [G.x, G.y + 6, G.z] : this.V && this.V.out ? [this.V.rx, 52, this.V.z] : R ? [R.x, R.y + 44, R.z] : null; if (!T) return ['', '#ffffff']; const [ax] = this.angleTo(...T);
+    const T = G ? [G.x, G.y + 6, G.z] : this.V && this.V.out ? [this.V.rx, 52, this.V.z] : R ? [R.x, R.y + 44, R.z] : null; if (!T) return ['', '#ffffff']; if (Touch.on) return ['Miss', '#b9c1cb']; const [ax] = this.angleTo(...T);
     return [!was ? 'Miss - no scope' : need > 0.02 ? 'Miss - moving' : wob > 0.012 ? 'Miss - scope still settling' : Math.abs(ax) < 0.2 ? 'Miss' : 'Miss - ' + Math.abs(ax).toFixed(1) + ' deg ' + (ax > 0 ? 'left' : 'right'), '#b9c1cb'];
   },
   killDog(q, at, was) {
     const D = Duel; this.dogs.splice(this.dogs.indexOf(q), 1); this.ghosts.push({ ...this.dogCard(q), t: 0 }); if (this.phase === 'wrath') return;
     this.V = null; this.dead = null; const side = Math.random() < 0.5 ? -1 : 1; let g = null;
-    for (let i = 0; i < 60 && !g; i++) { const a = D.yaw + (i % 2 ? -side : side) * (10 + Math.random() * 8 + (i > 30 ? 8 : 0)) * Math.PI / 180, y = 150 + Math.random() * 40 + i, x = D.x + Math.sin(a) * 760, z = D.z - Math.cos(a) * 760; if (z > -200 || Math.abs(x) > 880) continue; const v = [x - D.eye[0], y - D.eye[1], z - D.eye[2]], n = Math.hypot(...v); if (D.wallAt(D.eye, v.map(e => e / n)) > n) g = { x, y, z, s: 1.9, t: 0 }; }
-    this.G = g || { x: D.x + 180, y: 230, z: D.z - 740, s: 1.9, t: 0 }; this.R = null; this.enter('wrath'); Music.gun('wrath');
+    for (let i = 0; i < 60 && !g; i++) { const a = D.yaw + (i % 2 ? -side : side) * ((this.view ? 5 : 10) + Math.random() * 8 + (i > 30 ? 8 : 0)) * Math.PI / 180, y = (this.view ? 112 + Math.random() * 24 : 150 + Math.random() * 40) + i, x = D.x + Math.sin(a) * 760, z = D.z - Math.cos(a) * 760; if (z > -200 || Math.abs(x) > 880 || this.view && i % 60 > 30) continue; const v = [x - D.eye[0], y - D.eye[1], z - D.eye[2]], n = Math.hypot(...v); if (D.wallAt(D.eye, v.map(e => e / n)) > n) g = { x, y, z, s: 1.9, t: 0 }; }
+    this.G = g || this.view && { x: D.x + Math.sin(D.yaw) * 700, y: 165, z: D.z - Math.cos(D.yaw) * 700, s: 1.9, t: 0 } || { x: D.x + 180, y: 230, z: D.z - 740, s: 1.9, t: 0 }; this.R = null; this.enter('wrath'); Music.gun('wrath');
     D.cool = 0; D.zoom = was; D.back = 0; D.wobble = was ? OWM.scoped : OWM.hip; D.ammo = Math.max(D.ammo, 1);   // the next round is already in the chamber: one second, one flick
   },
   // --- Vitaly looks out from a place you are not watching
   open() {
-    const all = []; for (const [x, z, w, h] of this.F.covers) for (const s of [-1, 1]) { const px = x + s * (w + 17), pz = z - 40, v = [px - Duel.x, 0, pz - Duel.z], n = Math.hypot(v[0], v[2]); if (Math.abs(px) > 900 || ![62, 48].every(y => Duel.wallAt([Duel.x, OWM.eye, Duel.z], [v[0] / n, (y - 64) / n, v[2] / n]) > n - 4)) continue; all.push({ h, from: x + s * (w - 16), to: px, z: pz, a: Math.abs(this.angleTo(px, 60, pz)[0]) }); }
+    const all = []; for (const [x, z, w, h] of this.F.covers) for (const s of [-1, 1]) { const px = x + s * (w + 17), pz = z - 40, v = [px - Duel.x, 0, pz - Duel.z], n = Math.hypot(v[0], v[2]); if (Math.abs(px) > 900 || ![62, 48].every(y => Duel.wallAt([Duel.x, OWM.eye, Duel.z], [v[0] / n, (y - 64) / n, v[2] / n]) > n - 4)) continue; if (this.view && Math.abs(this.bearing(px, pz) - this.view.mid) > this.view.half - 3) continue; all.push({ h, from: x + s * (w - 16), to: px, z: pz, a: Math.abs(this.angleTo(px, 60, pz)[0]) }); }
     return all;
   },
   SAY: [['How', 0], ['dare', 0.32], ['you', 0.69], ['touch', 0.92], ['the', 1.37], ['bot', 1.55], ['supreme!', 2.03]],
@@ -4457,14 +4464,14 @@ const Match = {
   bearing(x, z) { return Math.atan2(x - Duel.x, Duel.z - z) * 180 / Math.PI; },
   /* Early rounds: his hiding place is picked first and marked, just behind where Randy sets off, so chasing Randy always pulls your aim away from it */
   tell() {
-    if (this.round >= MATCH.told) return; this.toldRun = this.run; const go = this.run % 2 ? 1 : 0, a = this.roadAt(go), b = this.roadAt(1 - go), from = this.bearing(a[0], a[1]), way = Math.sign(from - this.bearing(b[0], b[1])), L = this.open().map(q => ({ ...q, gap: (this.bearing(q.to, q.z) - from) * way })), good = L.filter(q => q.gap >= MATCH.clear);
+    if (this.round >= MATCH.told) return; this.toldRun = this.run; const go = this.run % 2 ? 1 : 0, a = this.roadAt(go), b = this.roadAt(1 - go), from = this.bearing(a[0], a[1]), way = Math.sign(from - this.bearing(b[0], b[1])), L = this.open().map(q => ({ ...q, gap: (this.bearing(q.to, q.z) - from) * way })), good = L.filter(q => this.view ? Math.abs(q.gap) > 6 : q.gap >= MATCH.clear);
     this.told = good.length ? good[Math.floor(Math.random() * good.length)] : L.sort((p, q) => q.gap - p.gap)[0];
   },
   still(L) { const t = this.told, same = L.find(q => q.to === t.to && q.z === t.z); if (same) return same; const b = this.bearing(t.to, t.z); return L.sort((p, q) => Math.abs(this.bearing(p.to, p.z) - b) - Math.abs(this.bearing(q.to, q.z) - b))[0]; },   // if you walk to where it is hidden, the nearest one you can see
   peek() {
     this.spots = this.open(); this.enter('vitaly'); this.R = null; this.V = { out: 0, charge: 0, need: MATCH.meter[this.round], delay: Math.max(0, Duel.cool - 0.3) + 0.25 + Math.random() * 0.55, x: 0, ox: 0, rx: 0, z: 0, beep: 0 };
   },
-  place(V) { if (this.told) { const q = this.told = this.still(this.spots.slice()); V.from = q.from; V.to = q.to; V.z = q.z; V.x = V.ox = V.rx = q.from; V.off = Math.abs(this.angleTo(q.to, 60, q.z)[0]); return; } const L = this.spots.map(q => ({ ...q, a: Math.abs(this.angleTo(q.to, 60, q.z)[0]) })), far = L.filter(q => q.a >= MATCH.clear && q.a < 62), q = far.length ? far[Math.floor(Math.random() * far.length)] : L.sort((a, b) => b.a - a.a)[0]; V.from = q.from; V.to = q.to; V.z = q.z; V.x = V.ox = V.rx = q.from; V.off = q.a; },   // chosen as he steps out, from where you are aiming then
+  place(V) { if (this.told) { const q = this.told = this.still(this.spots.slice()); V.from = q.from; V.to = q.to; V.z = q.z; V.x = V.ox = V.rx = q.from; V.off = Math.abs(this.angleTo(q.to, 60, q.z)[0]); return; } const L = this.spots.map(q => ({ ...q, a: Math.abs(this.angleTo(q.to, 60, q.z)[0]) })), far = L.filter(q => this.view ? Duel.lastAt === null || Math.abs(this.bearing(q.to, q.z) - Duel.lastAt) > 8 : q.a >= MATCH.clear && q.a < 62), q = far.length ? far[Math.floor(Math.random() * far.length)] : L.sort((a, b) => b.a - a.a)[0]; V.from = q.from; V.to = q.to; V.z = q.z; V.x = V.ox = V.rx = q.from; V.off = q.a; },   // chosen as he steps out, from where you are aiming then
   back() { this.V = null; this.run++; this.enter('randy'); this.R = null; },
   win(ms) { this.me++; this.log.push(ms); this.enter('over'); this.lost = null; Music.mood = clamp(Music.mood + 0.35, -1, 1); Music.gun('won'); },
   lose(why) {
@@ -4507,7 +4514,7 @@ const Match = {
   spot(x, y, z) { const D = Duel, e = D.eye, dx = x - e[0], dy = y - e[1], dz = z - e[2], cy = Math.cos(D.yaw), sy = Math.sin(D.yaw), cp = Math.cos(D.pitch), sp = Math.sin(D.pitch), r = dx * cy + dz * sy, u = -dx * sy * sp + dy * cp + dz * cy * sp, f = dx * sy * cp + dy * sp - dz * cy * cp, t = Math.tan(D.fov * Math.PI / 360) * 0.75; return f > 1 ? [W / 2 + r / f / t * H / 2, H / 2 - u / f / t * H / 2] : null; },
   hud(big, open) {
     const D = Duel; City.rain(open); ctx.globalAlpha = 0.6; ctx.fillStyle = '#0a0812'; ctx.fillRect(W / 2 - 116, 4, 232, 20); ctx.globalAlpha = 1; big('ColHS', W / 2 - 26, 8, 2, '#8fb4ff', 1); big(this.me + ' - ' + this.him, W / 2, 7, 2, '#ffffff'); big('Vitaly', W / 2 + 26, 8, 2, '#ff8a7a', 0);
-    textOutlined('Round ' + (this.round + 1) + ' of ' + MATCH.rounds + '   ' + PLACES[this.round].name, W / 2, 28, '#b9c1cb', 0.5); if (this.playing) textOutlined(this.phase === 'wrath' ? 'Headshot him now!' : this.phase === 'vitaly' ? this.down ? this.round >= MATCH.heads ? 'Vitaly - headshot only' : 'Vitaly - flick him' : 'Hold Vitaly off' : this.told ? 'Randy first - then flick back' : 'Randy first', W / 2, 38, '#ffe2a0', 0.5);
+    textOutlined('Round ' + (this.round + 1) + ' of ' + MATCH.rounds + '   ' + PLACES[this.round].name, W / 2, 28, '#b9c1cb', 0.5); if (this.playing) textOutlined(this.phase === 'wrath' ? 'Headshot him now!' : this.phase === 'vitaly' ? this.down ? this.round >= MATCH.heads ? 'Vitaly - headshot only' : Touch.on ? 'Vitaly - tap him' : 'Vitaly - flick him' : 'Hold Vitaly off' : this.told ? Touch.on ? 'Randy first - then Vitaly' : 'Randy first - then flick back' : 'Randy first', W / 2, 38, '#ffe2a0', 0.5);
     const V = this.V && this.V.out > 0 ? this.V : null, G = this.G;
     if (V) { const p = this.spot(V.rx, 88, V.z); if (p) { const x = Math.round(p[0]), y = Math.round(p[1]), pc = Math.floor(clamp(V.charge, 0, 1) * 100); textOutlined('Vitaly', x, y - 12, '#ffffff', 0.5); ctx.fillStyle = '#0a0812'; ctx.fillRect(x - 17, y - 5, 34, 5); ctx.fillStyle = pc > 60 ? '#ff5b3c' : '#ffcf4a'; ctx.fillRect(x - 16, y - 4, Math.round(32 * pc / 100), 3); } }
     if (open && (V || G)) { const p = V ? this.angleTo(V.rx, 60, V.z)[0] : this.angleTo(G.x, G.y, G.z)[0], edge = this.spot(...(V ? [V.rx, 60, V.z] : [G.x, G.y, G.z])), out = !edge || Math.abs(edge[0] - W / 2) > 170; if (out && (time * 10 | 0) % 2) { const s = Math.sign(p); for (let k = 0; k < 3; k++) { ctx.fillStyle = G ? '#ffd45e' : '#ff5b3c'; for (let i = 0; i < 9; i++) ctx.fillRect(W / 2 + s * (184 + k * 12 + (i < 5 ? i : 8 - i) * 1.5), 171 + i * 2, 4, 2); } } }   // the scope hides the sides, so an arrow says which way
@@ -4518,13 +4525,13 @@ const Match = {
       else { const s = Math.sign(this.angleTo(T.to, 60, T.z)[0]) || 1, x0 = W / 2 + s * (open ? 184 : W / 2 - 40); big('Vitaly', x0 + s * (open ? 22 : 8), 153, 2, '#ff8a7a'); for (let k = 0; k < 2; k++) for (let i = 0; i < 9; i++) ctx.fillRect(Math.round(x0 + s * (k * 12 + (i < 5 ? i : 8 - i) * 1.5)), 171 + i * 2, 4, 2); }
     }
     if (G && this.phase === 'wrath') { const n = Math.max(0, 1 - this.t / MATCH.wrath); ctx.fillStyle = '#0a0812'; ctx.fillRect(W / 2 - 92, 294, 184, 9); ctx.fillStyle = '#ffd45e'; ctx.fillRect(W / 2 - 90, 296, Math.round(180 * n), 5); big('The Wrath of Randy', W / 2, 272, 3, '#ffd45e'); }
-    if (this.phase === 'ready') { City.sign(this.round, W / 2, 58, 2); big(PLACES[this.round].name, W / 2, 112, 4, '#ffffff'); big('Randy first. Then Vitaly.', W / 2, 150, 2, '#ffe2a0'); big('Never the puppies.', W / 2, 168, 2, '#ff8a7a'); big(this.told ? 'Vitaly is marked - head or body' : this.round >= MATCH.heads ? 'Vitaly could be anywhere - headshots only' : 'Vitaly could be anywhere - head or body', W / 2, 186, 2, '#ffffff'); }
+    if (this.phase === 'ready') { City.sign(this.round, W / 2, 58, 2); big(PLACES[this.round].name, W / 2, 112, 4, '#ffffff'); big('Randy first. Then Vitaly.', W / 2, 150, 2, '#ffe2a0'); big('Never the puppies.', W / 2, 168, 2, '#ff8a7a'); if (Touch.on) big('Tap where you want to shoot', W / 2, 212, 2, '#8fe8ff'); big(this.told ? 'Vitaly is marked - head or body' : this.round >= MATCH.heads ? 'Vitaly could be anywhere - headshots only' : 'Vitaly could be anywhere - head or body', W / 2, 186, 2, '#ffffff'); }
     if (this.phase === 'over') {
       if (this.lost === 'wrath') { for (let x = 0; x < W; x += 4) { const h = clamp((this.t * 1.5 - hash(x >> 2, 5) * 0.55 - hash(x >> 4, 8) * 0.3) * H * 1.1, 0, H); if (h <= 0) continue; ctx.fillStyle = ['#ffd45e', '#ffb43c', '#f08a3c'][Math.floor(hash(x >> 2, 9) * 3)]; ctx.fillRect(x, 0, 4, h); ctx.fillStyle = '#fff6d2'; ctx.fillRect(x, h - 8, 4, 8); } }
       else if (this.lost) { ctx.globalAlpha = 0.45 * Math.min(1, this.t * 6); ctx.fillStyle = '#8f1420'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
       if (this.t > 0.5) { big(this.lost === 'wrath' ? 'Melted' : this.lost ? 'Vitaly got you' : 'Round won', W / 2, 108, 5, this.lost ? '#ffffff' : '#ffe2a0'); textOutlined(this.lost === 'wrath' ? 'You shot a puppy. Randy did not forgive it.' : this.lost ? 'He never misses.' : 'Vitaly gone in ' + this.log[this.log.length - 1] + ' ms', W / 2, 150, '#ffffff', 0.5); }
     }
-    if (this.phase === 'end') { ctx.globalAlpha = 0.66; ctx.fillStyle = '#07060c'; ctx.fillRect(0, 84, W, 136); ctx.globalAlpha = 1; const w = this.me > this.him; big(w ? 'ColHS wins' : 'Vitaly wins', W / 2, 98, 5, w ? '#ffe2a0' : '#ff8a7a'); big(this.me + ' - ' + this.him, W / 2, 142, 4, '#ffffff'); if (this.log.length) textOutlined('Fastest flick on Vitaly: ' + Math.min(...this.log) + ' ms', W / 2, 180, '#b9c1cb', 0.5); if (this.t > 1) big('Click to play again', W / 2, 196, 2, '#ffffff'); }
+    if (this.phase === 'end') { ctx.globalAlpha = 0.66; ctx.fillStyle = '#07060c'; ctx.fillRect(0, 84, W, 136); ctx.globalAlpha = 1; const w = this.me > this.him; big(w ? 'ColHS wins' : 'Vitaly wins', W / 2, 98, 5, w ? '#ffe2a0' : '#ff8a7a'); big(this.me + ' - ' + this.him, W / 2, 142, 4, '#ffffff'); if (this.log.length) textOutlined((Touch.on ? 'Fastest shot on Vitaly: ' : 'Fastest flick on Vitaly: ') + Math.min(...this.log) + ' ms', W / 2, 180, '#b9c1cb', 0.5); if (this.t > 1) big(Touch.on ? 'Tap to play again' : 'Click to play again', W / 2, 196, 2, '#ffffff'); }
   },
 };
 
@@ -4584,8 +4591,8 @@ const Story = {
     if (k === 'lose') City.rain(false);
     if (dive > 0.45) { const R = (1 - (dive - 0.45) / 0.55) * 330; ctx.fillStyle = '#07060c'; for (let y = 0; y < H; y++) { const d = y - H / 2, a = R * R > d * d ? Math.sqrt(R * R - d * d) : 0; ctx.fillRect(0, y, W / 2 - a, 1); ctx.fillRect(W / 2 + a, y, W / 2 - a, 1); } }
     const fade = clamp(1 - t * 2, 0, 1); if (fade) { ctx.globalAlpha = fade; ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
-    if (k === 'open') { this.card(1.2, 3.6, 'ColHS', '', 200, '#8fb4ff'); this.card(4.1, 5.9, 'Randy', 'Always in a hurry', 400, '#ffcf4a'); this.card(6.6, 8.7, 'Vitaly', 'He has never missed', 400, '#ff8a7a'); if (!dive) this.big('Click to skip', W - 10, 342, 2, '#d6d9e6', 1); }
-    else if (t > (k === 'win' ? 3 : 2.8)) { const u = clamp((t - (k === 'win' ? 3 : 2.8)) * 3, 0, 1), w = k === 'win'; ctx.globalAlpha = u * 0.55; ctx.fillStyle = '#0a0812'; ctx.fillRect(W / 2 - 180, 24, 360, w && Match.log.length ? 134 : 118); ctx.globalAlpha = u; this.big(w ? 'ColHS wins' : 'Vitaly wins', W / 2, 32, 5, w ? '#ffe2a0' : '#ff8a7a'); this.big(Match.me + ' - ' + Match.him, W / 2, 68, 4, '#ffffff'); const f = w && Match.log.length; this.big(w ? 'The puppies knew all along' : 'The puppies are still on your side', W / 2, 102, 2, '#ffffff'); if (f) this.big('Fastest flick ' + Math.min(...Match.log) + ' ms', W / 2, 119, 2, '#8fe0a0'); this.big('Click to play again', W / 2, f ? 137 : 121, 2, '#ffe2a0'); ctx.globalAlpha = 1; }
+    if (k === 'open') { this.card(1.2, 3.6, 'ColHS', '', 200, '#8fb4ff'); this.card(4.1, 5.9, 'Randy', 'Always in a hurry', 400, '#ffcf4a'); this.card(6.6, 8.7, 'Vitaly', 'He has never missed', 400, '#ff8a7a'); if (!dive) this.big(Touch.on ? 'Tap to skip' : 'Click to skip', W - 10, 342, 2, '#d6d9e6', 1); }
+    else if (t > (k === 'win' ? 3 : 2.8)) { const u = clamp((t - (k === 'win' ? 3 : 2.8)) * 3, 0, 1), w = k === 'win'; ctx.globalAlpha = u * 0.55; ctx.fillStyle = '#0a0812'; ctx.fillRect(W / 2 - 180, 24, 360, w && Match.log.length ? 134 : 118); ctx.globalAlpha = u; this.big(w ? 'ColHS wins' : 'Vitaly wins', W / 2, 32, 5, w ? '#ffe2a0' : '#ff8a7a'); this.big(Match.me + ' - ' + Match.him, W / 2, 68, 4, '#ffffff'); const f = w && Match.log.length; this.big(w ? 'The puppies knew all along' : 'The puppies are still on your side', W / 2, 102, 2, '#ffffff'); if (f) this.big((Touch.on ? 'Fastest shot ' : 'Fastest flick ') + Math.min(...Match.log) + ' ms', W / 2, 119, 2, '#8fe0a0'); this.big(Touch.on ? 'Tap to play again' : 'Click to play again', W / 2, f ? 137 : 121, 2, '#ffe2a0'); ctx.globalAlpha = 1; }
   },
   open(t, at) {
     const u = clamp((t - 0.3) / 3.2, 0, 1), x = -60 + (at + 60) * u;
@@ -4619,7 +4626,7 @@ const Duel = {
     Object.assign(this, { x: 0, z: 0, ox: 0, oz: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, zoom: 0, back: 0, fov: OWM.fov[0], wobble: OWM.hip, cool: 0, ammo: OWM.clip, loading: 0, trigger: false, kick: 0, flash: 0, bob: 0, t: 0, bits: [], marks: [], fallen: [], man: null, wait: 0.8, notes: [], shots: 0, kills: 0, heads: 0, gone: 0, last: 0, best: 0, sum: 0, eye: [0, OWM.eye, 0], seen: 0 });
     this.trail = []; View3D.show(true); Story.on = false; if (this.mode === 'match') { Match.begin(); if (this.intro) Story.play('open'); this.intro = false; } else { this.walls = RANGE; View3D.world(RANGE); } this.lock();
   },
-  get live() { return (this.locked || this.free) && !Touch.on; },
+  get live() { return Touch.on ? this.mode === 'match' : this.locked || this.free; },
   get ratio() { return OWM.fov[this.zoom] / 90 * (this.zoom ? AIM.scope : 1); },
   // --- the mouse. Aim changes the moment an event arrives, never on a later frame
   lock() {
@@ -4631,13 +4638,35 @@ const Duel = {
   look(e) { if (!this.live) return; if (this.skip) { this.skip--; return; } this.turn(e.movementX, e.movementY); },
   turn(dx, dy) { const k = AIM.sens * 0.022 * this.ratio * Math.PI / 180, now = performance.now(), T = this.trail; T.push({ t: now, y: this.yaw, p: this.pitch }); while (T.length > 1 && T[0].t < now - 1500) T.shift(); this.yaw += dx * k; this.pitch = clamp(this.pitch - dy * k, -1.553, 1.553); },
   /* a flick: at some moment in the last MATCH.within seconds the aim snapped at least MATCH.flick degrees inside MATCH.snap seconds. Following a target is slower than that */
-  get flicked() { const from = performance.now() - MATCH.within * 1000, c = Math.cos(this.pitch); const L = [...this.trail.filter(q => q.t >= from), { t: performance.now(), y: this.yaw, p: this.pitch }]; for (let i = 0, j = 0; j < L.length; j++) { while (L[j].t - L[i].t > MATCH.snap * 1000) i++; for (let k = i; k < j; k++) if (Math.hypot((L[j].y - L[k].y) * c, L[j].p - L[k].p) * 180 / Math.PI >= MATCH.flick) return true; } return false; },
+  get flicked() { if (Touch.on) return true; const from = performance.now() - MATCH.within * 1000, c = Math.cos(this.pitch); const L = [...this.trail.filter(q => q.t >= from), { t: performance.now(), y: this.yaw, p: this.pitch }]; for (let i = 0, j = 0; j < L.length; j++) { while (L[j].t - L[i].t > MATCH.snap * 1000) i++; for (let k = i; k < j; k++) if (Math.hypot((L[j].y - L[k].y) * c, L[j].p - L[k].p) * 180 / Math.PI >= MATCH.flick) return true; } return false; },
   press(e) {
     if (!this.locked && onPauseButton(e)) { setPaused(true); return; }
     if (Story.on) { this.lock(); Story.click(); return; }
     if (!this.live) { if (this.fails > 2) this.free = true; else this.lock(); return; }
     if (this.mode === 'match' && Match.phase === 'end') { if (Match.t > 1) Match.begin(); return; }
     if (e.button === 0) { this.trigger = true; this.fire(); } else if (e.button === 2) this.scope();
+  },
+  /* ---------- touch only: tap where you want the bullet to go. Scope, flick and bolt look after themselves ---------- */
+  tap(e) {
+    if (Story.on) { Story.click(); return; } if (!this.live) return; if (Match.phase === 'end') { if (Match.t > 1) Match.begin(); return; }
+    if (!Match.playing || !Match.view) return; const [x, y] = toGame(e); if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return;
+    if (this.cool > 0.35 || this.loading) { this.early = 0.4; return; } if (this.cool > 0) { this.next = [x, y]; return; } this.shootAt(x, y);   // a tap just before the bolt closes still counts
+  },
+  shootAt(x, y) { this.next = null; this.ray = this.lineTo(x, y); this.ring = { x, y, t: 0 }; this.lastAt = Math.atan2(this.ray[0], -this.ray[2]) * 180 / Math.PI; this.fire(); this.ray = null; },
+  through(x, y) { const t = Math.tan(this.fov * Math.PI / 360) * 0.75, a = (x - W / 2) / (H / 2) * t, b = (H / 2 - y) / (H / 2) * t, cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), d = [cy * a - sy * sp * b + sy * cp, cp * b + sp, sy * a + cy * sp * b - cy * cp], n = Math.hypot(...d); return d.map(v => v / n); },
+  /* A fingertip is wider than Vitaly's head, so a near miss counts. It never bends round a wall, and never through a puppy */
+  lineTo(x, y) {
+    const o = this.eye, raw = this.through(x, y), M = Match, dogs = M.dogs.map(q => M.dogCard(q)), gap = p => { const q = M.spot(...p); return q ? Math.hypot(q[0] - x, q[1] - y) : 999; };
+    const clear = p => { const v = p.map((e, i) => e - o[i]), n = Math.hypot(...v), d = v.map(e => e / n); return this.wallAt(o, d) > n - 1 && !dogs.some(k => { const h = Cards.hit(o, d, k); return h && h.t < n; }) ? d : null; };
+    const first = L => { for (const q of L.sort((a, b) => a.g - b.g)) { const d = clear(q.p); if (d) return { d, g: q.g }; } return null; };
+    const card = (k, x0, x1, y0, y1) => { const q = Cards.of(k.img), L = []; for (let py = y0; py < y1; py += 2) for (let px = x0; px < x1; px += 2) if (q.d[(py * q.w + px) * 4 + 3] > 127) { const p = [k.x + (px + 0.5 - k.ax) * k.s * (k.flip ? -1 : 1), k.y + (k.ay - py - 0.5) * k.s, k.z], g = gap(p); if (g < 24) L.push({ p, g }); } return first(L); };
+    let best = null; const R = M.randyCard(), G = M.godCard(), V = M.V && M.V.out > 0 ? M.V : null;
+    if (G) best = card(G, 72, 88, 47, 70); else if (R) best = card(R, 0, Cards.of(R.img).w, 0, 56);
+    else if (V) {
+      const a = M.spot(V.rx, 80, V.z), b = M.spot(V.rx, 0, V.z), w = 15 / 80 * (b[1] - a[1]), g = Math.hypot(Math.max(0, Math.abs(x - a[0]) - w), Math.max(0, a[1] - y, y - b[1]));
+      if (g < 24) { const at = L => L.map(([i, j]) => ({ p: [V.rx + i, j, V.z], g: Math.abs(i) })), head = at([[0, 66], [-4, 66], [4, 66]]), body = at([[0, 50], [-6, 50], [6, 50], [0, 37]]), high = y < M.spot(V.rx, 58, V.z)[1], q = high ? first(head) || (M.round < MATCH.heads ? first(body) : null) : first(body); if (q) best = { d: q.d, g }; }   // tap his head, or just above it, for the headshot
+    }
+    if (best && best.g <= 6) return best.d; const far = this.wallAt(o, raw); if (dogs.some(k => { const h = Cards.hit(o, raw, k); return h && h.t < far; })) return raw; return best ? best.d : raw;
   },
   lift(e) { if (e.button === 0) this.trigger = false; },
   scope() { if (this.loading) return; if (this.cool > 0) { this.back = this.back ? 0 : 1; return; } this.zoom = (this.zoom + 1) % 3; this.zoomAt = this.t; Music.gun(this.zoom ? 'zoom' : 'unzoom'); },
@@ -4651,7 +4680,7 @@ const Duel = {
   fire() {
     if (this.cool > 0 || this.loading || (this.mode === 'match' && !Match.playing)) return; if (!this.ammo) { this.reload(); return; }
     this.ammo--; this.shots++; this.cool = OWM.cycle; this.back = this.zoom; this.kick = 1; this.flash = this.zoom ? 0.5 : 0.22; Music.gun('shot');
-    const need = this.need, was = this.zoom, wob = Math.max(this.wobble, need), o = this.eye, d = this.aimRay(wob + OWM.spread), wall = this.wallAt(o, d); if (this.mode === 'match') { this.zoom = 0; const [s, col] = Match.shoot(o, d, wall, this.flicked, wob, need, was); if (s) this.notes = [{ s, col, t: 0 }]; return; }
+    const need = this.need, was = this.zoom, wob = Math.max(this.wobble, need), o = this.eye, d = this.ray || this.aimRay(wob + OWM.spread), wall = this.wallAt(o, d); if (this.mode === 'match') { this.zoom = 0; const [s, col] = Match.shoot(o, d, wall, this.flicked, wob, need, was); if (s) this.notes = [{ s, col, t: 0 }]; return; }
     const m = this.man, hit = m && this.bodyAt(o, d, m); this.zoom = 0; let note = 'Miss', col = '#b9c1cb';
     if (hit && hit.t < wall) {
       const hurt = Math.floor(OWM.damage * hit.mult * OWM.armour * Math.pow(OWM.falloff, hit.t / 500)); m.hp -= hurt; this.burst(o.map((v, i) => v + d[i] * hit.t), hit.part === 'head' ? '#ffe2a0' : '#e8c39a', 14);
@@ -4693,11 +4722,12 @@ const Duel = {
     if (v > 0) { const k = Math.max(0, v - Math.max(v, OWM.stop) * OWM.friction * STEP) / v; this.vx *= k; this.vz *= k; }
     if (f || s) { const add = Math.min(top - (this.vx * wx + this.vz * wz), OWM.accel * top * STEP); if (add > 0) { this.vx += wx * add; this.vz += wz * add; } }
     this.x += this.vx * STEP; this.z += this.vz * STEP; if (Math.abs(this.x) > 330) { this.x = 330 * Math.sign(this.x); this.vx = 0; } if (this.z < -40 || this.z > 260) { this.z = clamp(this.z, -40, 260); this.vz = 0; } this.bob += this.speed * STEP;
+    if (Touch.on) { if (!Match.view) { Match.frame(); if (Match.told) Match.tell(); } if (this.early > 0) this.early -= STEP; if (this.ring) this.ring.t += STEP; } else if (Match.view) { Match.view = null; this.yaw = this.pitch = 0; }
     // the gun
-    if (this.cool > 0 && (this.cool -= STEP) <= 0) { this.cool = 0; if (this.back && !this.loading) { this.zoom = this.back; Music.gun('zoom'); } this.back = 0; if (this.trigger && this.ammo && !this.loading) this.fire(); else if (!this.ammo) this.reload(); }
+    if (this.cool > 0 && (this.cool -= STEP) <= 0) { this.cool = 0; if (this.back && !this.loading) { this.zoom = this.back; Music.gun('zoom'); } this.back = 0; if (this.trigger && this.ammo && !this.loading) this.fire(); else if (!this.ammo) this.reload(); if (this.next && Touch.on) { const n = this.next; this.next = null; if (Match.playing) this.shootAt(...n); } }
     if (this.loading > 0 && (this.loading -= STEP) <= 0) { this.loading = 0; this.ammo = OWM.clip; }
     const need = this.need; this.wobble = need > this.wobble ? need : need + (this.wobble - need) * Math.exp(-Math.LN10 / OWM.settle * STEP);
-    this.fov += clamp(OWM.fov[this.zoom] - this.fov, -80 / OWM.zoomTime * STEP, 80 / OWM.zoomTime * STEP); this.kick *= Math.exp(-7 * STEP); this.flash *= Math.exp(-22 * STEP);
+    const lens = Touch.on && Match.view ? Match.view.fov : OWM.fov[this.zoom]; this.fov += clamp(lens - this.fov, -80 / OWM.zoomTime * STEP, 80 / OWM.zoomTime * STEP); this.kick *= Math.exp(-7 * STEP); this.flash *= Math.exp(-22 * STEP);
     // targets
     if (this.mode === 'match') Match.step(); else if (this.man) this.stepMan(this.man); else if ((this.wait -= STEP) <= 0) this.spawn();
     for (const q of this.fallen) q.t += STEP; if (this.fallen.length && this.fallen[0].t > 1.6) this.fallen.shift(); for (const q of this.notes) q.t += STEP;
@@ -4707,7 +4737,7 @@ const Duel = {
   // --- drawing
   gun() {
     const v = [], G = '#4f6b45', L = '#6c8a5c', K = '#22242e', M = '#3b3f4d', cut = clamp(1.455 - this.cool, 0, 1.455), bolt = this.cool > 0 && cut > 0.35 && cut < 1.15 ? Math.sin((cut - 0.35) / 0.8 * Math.PI) : 0, down = this.loading ? Math.sin(clamp(1 - this.loading / OWM.reload, 0, 1) * Math.PI) : 0, sway = Math.sin(this.bob / 28) * Math.min(1, this.speed / 200);
-    const a = this.kick * 0.09 - down * 0.5 - bolt * 0.05, ca = Math.cos(a), sa = Math.sin(a), at = ([x, y, z]) => { z += 14; return [x + 6.2 + sway * 0.25 + bolt * 0.4, y * ca - z * sa - 6.4 - down * 5 + Math.abs(sway) * 0.2, y * sa + z * ca - 19 + this.kick * 3.2]; };
+    const a = this.kick * 0.09 - down * 0.5 - bolt * 0.05, ca = Math.cos(a), sa = Math.sin(a), at = ([x, y, z]) => { z += 14; return [x + 6.2 + sway * 0.25 + bolt * 0.4, y * ca - z * sa - (Touch.on ? 8.6 : 6.4) - down * 5 + Math.abs(sway) * 0.2, y * sa + z * ca - 19 + this.kick * 3.2]; };
     const b = (x, y, z, w, h, l, c) => View3D.box(v, [x, y, z], [w, h, l], rgb(c), 0, at);
     b(0, 0, -14, 0.95, 1.5, 9, G); b(0, 1.2, -15, 0.7, 0.5, 9.5, L); b(0, 0.7, -29, 0.45, 0.45, 9, M); b(0, 0.7, -38.6, 0.8, 0.75, 1.4, K); b(0, -1.7, -15, 0.65, 1.1, 1.7, K); b(0, -1.8, -9, 0.6, 1.5, 0.9, G); b(0, -0.4, -3, 0.9, 1.9, 4.5, G);   // body, barrel, brake, magazine, grip, stock
     b(0, 3, -13.5, 0.75, 0.75, 5, K); b(0, 3, -19.4, 1.05, 1.05, 1.5, K); b(0, 3, -8, 0.85, 0.85, 1, M); b(0, 2, -15.6, 0.4, 0.5, 0.6, M); b(0, 2, -11, 0.4, 0.5, 0.6, M);                                                                                       // scope and mounts
@@ -4718,25 +4748,30 @@ const Duel = {
   },
   draw(alpha) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
-    if (Story.on && !Touch.on) { Story.draw(); return; }
+    if (Story.on) { Story.draw(); return; }
     if (!View3D.g) { ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, W, H); textOutlined('This chapter needs WebGL, which this browser has turned off', W / 2, 170, '#ffe2a0', 0.5); return; }
     const now = performance.now(), q = (a, b) => a + (b - a) * alpha, v = [], m = this.man; if (paused || !this.live) this.held += now - (this.drawnAt || now); this.drawnAt = now;
     const duel = this.mode === 'match'; this.eye = [q(this.ox, this.x), OWM.eye - (duel ? Match.fell * 50 : 0), q(this.oz, this.z)]; const cards = duel ? Match.draw(q, v) : [];
     if (m) { m.rx = q(m.ox, m.x); if (!m.seenAt && this.sees(m)) { m.seenAt = now; this.held = 0; } for (const f of FIGURE) View3D.box(v, [m.rx + f[1], f[2], m.z - f[3]], f.slice(4, 7), rgb(f[7])); View3D.box(v, [m.rx - 1.7, 67, m.z + 4.6], [0.7, 0.7, 0.3], rgb('#fff6d2')); View3D.box(v, [m.rx + 1.7, 67, m.z + 4.6], [0.7, 0.7, 0.3], rgb('#fff6d2')); }
     for (const d of this.fallen) { const a = Math.min(1, d.t / 0.38) ** 2 * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), at = ([x, y, z]) => [x + d.x, Math.max(0, y) * c + z * -s * 0 + (1 - c) * 4, z * c - y * s + d.z]; for (const f of FIGURE) View3D.box(v, [f[1], f[2], -f[3]], f.slice(4, 7), rgb(f[7]), 0, at); }
     for (const p of this.marks) View3D.box(v, p, [1.6, 1.6, 1.6], rgb('#4a3a38')); for (const b of this.bits) { const z = 1.8 * (1 - b.t * 1.6); View3D.box(v, b.p, [z, z, z], b.c); }
-    const open = this.zoom && this.fov < 60; View3D.draw(this.eye, this.yaw, this.pitch, Math.tan(this.fov * Math.PI / 360) * 0.75, v, open || (duel && Match.fell) ? [] : this.gun(), { on: open, blur: open ? clamp((this.wobble - OWM.scoped) / 0.05, 0, 1) : 0, flash: clamp(this.flash, 0, 0.5) }, cards, duel ? { w: City.w, bolt: City.bolt, sun: PLACES[Match.round].sun } : undefined);
+    const open = this.zoom && this.fov < 60 && !Touch.on; View3D.draw(this.eye, this.yaw, this.pitch, Math.tan(this.fov * Math.PI / 360) * 0.75, v, open || (duel && Match.fell) ? [] : this.gun(), { on: open, blur: open ? clamp((this.wobble - OWM.scoped) / 0.05, 0, 1) : 0, flash: clamp(this.flash, 0, 0.5) }, cards, duel ? { w: City.w, bolt: City.bolt, sun: PLACES[Match.round].sun } : undefined);
     this.hud();
   },
   hud() {
     const big = (s, x, y, k, col, al = 0.5) => { const im = textImage(s.toUpperCase(), col, true); ctx.imageSmoothingEnabled = false; ctx.drawImage(im, Math.round(x - im.width * k * al), Math.round(y), im.width * k, im.height * k); };
-    if (Touch.on) { ctx.globalAlpha = 0.7; ctx.fillStyle = '#07060c'; ctx.fillRect(0, 130, W, 84); ctx.globalAlpha = 1; big('This one needs a mouse for now', W / 2, 150, 3, '#ffe2a0'); big('Touch aiming comes later', W / 2, 184, 2, '#ffffff'); return; }
+    if (Touch.on && this.mode !== 'match') { big('The aim range needs a mouse', W / 2, 150, 3, '#ffe2a0'); return; }
     const open = this.zoom && this.fov < 60 && !paused; if (this.mode === 'match') Match.hud(big, open); else {
     if (!open) big('Aim range', W / 2, 6, 2, '#ffffff'); if (!open) DRILL_NAMES.forEach((s, i) => textOutlined((i + 1) + ' ' + s, W / 2 - 84 + i * 56, 24, i === this.drill ? '#ffe2a0' : '#8d95a8', 0.5));
     const rows = [['Kills', this.kills], ['Headshots', this.heads], ['Accuracy', this.shots ? Math.round(this.kills / this.shots * 100) + '%' : '-'], ['Last', this.last ? this.last + ' ms' : '-'], ['Average', this.kills ? Math.round(this.sum / this.kills) + ' ms' : '-'], ['Best', this.best ? this.best + ' ms' : '-'], ...(this.gone ? [['Got away', this.gone]] : [])];
     rows.forEach(([a, b], i) => { textOutlined(a, 14, 26 + i * 9, '#b9c1cb'); textOutlined('' + b, 62, 26 + i * 9, '#ffe2a0'); }); }
     big(this.loading ? 'Reloading' : this.ammo + ' / ' + OWM.clip, W - 14, 322, 2, this.ammo < 3 ? '#f08a3c' : '#ffffff', 1); textOutlined('OWM', W - 14, 313, '#b9c1cb', 1);
     for (const n of this.notes) if (n.t < 1.3) { ctx.globalAlpha = Math.min(1, (1.3 - n.t) * 3); big(n.s, W / 2, 232, 2, n.col); ctx.globalAlpha = 1; }
+    if (Touch.on) {
+      const r = this.ring; if (r && r.t < 0.6) { ctx.globalAlpha = Math.min(1, (0.6 - r.t) * 4); const R = Math.round(11 + 14 * Math.max(0, 1 - r.t / 0.12)), x = Math.round(r.x), y = Math.round(r.y), n = R * 5; for (const [c, k] of [['#0a0812', 1], ['#ffe2a0', 0]]) { ctx.fillStyle = c; for (let i = 0; i < n; i++) ctx.fillRect(Math.round(x + Math.cos(i / n * TAU) * R) + k, Math.round(y + Math.sin(i / n * TAU) * R) + k, 1, 1); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let i = R - 5; i < R + 4; i++) ctx.fillRect(x + a * i + k, y + b * i + k, 1, 1); } ctx.globalAlpha = 1; }
+      if (Match.playing) { const u = this.loading ? 1 - this.loading / OWM.reload : 1 - this.cool / OWM.cycle, x = W - 74; ctx.fillStyle = '#0a0812'; ctx.fillRect(x - 1, 340, 62, 6); ctx.fillStyle = u >= 1 ? '#5be08a' : this.early > 0 ? '#ff5b3c' : '#ffcf4a'; ctx.fillRect(x, 341, Math.round(60 * clamp(u, 0, 1)), 4); }
+      return;
+    }
     textOutlined('Sensitivity ' + AIM.sens.toFixed(2) + (AIM.scope !== 1 ? '   Scope ' + AIM.scope.toFixed(2) : '') + (this.locked && !this.raw ? '   Raw mouse input is off in this browser' : ''), 14, 338, '#b9c1cb');
     if (!open) textOutlined('LMB - Fire   RMB - Scope   WASD - Move   Shift - Walk   R - Reload   P - Pause and aim settings', 14, 347, '#b9c1cb');
     if (!this.live && !paused) { ctx.globalAlpha = 0.66; ctx.fillStyle = '#07060c'; ctx.fillRect(0, 138, W, 72); ctx.globalAlpha = 1; big('Click to take aim', W / 2, 152, 3, '#ffe2a0'); textOutlined(this.fails > 1 ? 'This window will not hold the mouse. Open the game in Chrome or Edge for proper aiming' : 'Set your Counter-Strike sensitivity with P - Aim settings', W / 2, 188, this.fails > 1 ? '#f08a3c' : '#ffffff', 0.5); }
