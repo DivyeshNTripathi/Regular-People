@@ -4413,7 +4413,7 @@ const Match = {
     const D = Duel; City.rain(open); ctx.globalAlpha = 0.6; ctx.fillStyle = '#0a0812'; ctx.fillRect(W / 2 - 116, 4, 232, 20); ctx.globalAlpha = 1; big('ColHS', W / 2 - 26, 8, 2, '#8fb4ff', 1); big(this.me + ' - ' + this.him, W / 2, 7, 2, '#ffffff'); big('Vitaly', W / 2 + 26, 8, 2, '#ff8a7a', 0);
     textOutlined('Round ' + (this.round + 1) + ' of ' + MATCH.rounds + '   ' + PLACES[this.round].name, W / 2, 28, '#b9c1cb', 0.5); if (this.playing) textOutlined(this.phase === 'wrath' ? 'Headshot him now!' : this.phase === 'vitaly' ? this.down ? this.round >= MATCH.heads ? 'Vitaly - headshot only' : 'Vitaly - flick him' : 'Hold Vitaly off' : this.told ? 'Randy first - then flick back' : 'Randy first', W / 2, 38, '#ffe2a0', 0.5);
     const V = this.V && this.V.out > 0 ? this.V : null, G = this.G;
-    if (V) { const p = this.spot(V.rx, 88, V.z); if (p) { const x = Math.round(p[0]), y = Math.round(p[1]), pc = Math.floor(clamp(V.charge, 0, 1) * 100); textOutlined('BOT Vitaly', x, y - 12, '#ffffff', 0.5); textOutlined(pc + ' percentile', x, y - 4, pc > 60 ? '#ff5b3c' : '#ffcf4a', 0.5); } }
+    if (V) { const p = this.spot(V.rx, 88, V.z); if (p) { const x = Math.round(p[0]), y = Math.round(p[1]), pc = Math.floor(clamp(V.charge, 0, 1) * 100); textOutlined('Vitaly', x, y - 12, '#ffffff', 0.5); ctx.fillStyle = '#0a0812'; ctx.fillRect(x - 17, y - 5, 34, 5); ctx.fillStyle = pc > 60 ? '#ff5b3c' : '#ffcf4a'; ctx.fillRect(x - 16, y - 4, Math.round(32 * pc / 100), 3); } }
     if (open && (V || G)) { const p = V ? this.angleTo(V.rx, 60, V.z)[0] : this.angleTo(G.x, G.y, G.z)[0], edge = this.spot(...(V ? [V.rx, 60, V.z] : [G.x, G.y, G.z])), out = !edge || Math.abs(edge[0] - W / 2) > 170; if (out && (time * 10 | 0) % 2) { const s = Math.sign(p); for (let k = 0; k < 3; k++) { ctx.fillStyle = G ? '#ffd45e' : '#ff5b3c'; for (let i = 0; i < 9; i++) ctx.fillRect(W / 2 + s * (184 + k * 12 + (i < 5 ? i : 8 - i) * 1.5), 171 + i * 2, 4, 2); } } }   // the scope hides the sides, so an arrow says which way
     if (this.yell >= 0) { const said = this.SAY.filter(w => w[1] <= this.yell).map(w => w[0]).join(' '), all = this.SAY.map(w => w[0]).join(' ').toUpperCase(); big(said, W / 2 - textWidth(all) + Math.round(Math.sin(this.yell * 90)), 306, 2, '#ff8a7a', 0); }
     if (this.told && !V && !G && (this.playing || this.phase === 'ready')) {
@@ -4426,7 +4426,7 @@ const Match = {
     if (this.phase === 'over') {
       if (this.lost === 'wrath') { for (let x = 0; x < W; x += 4) { const h = clamp((this.t * 1.5 - hash(x >> 2, 5) * 0.55 - hash(x >> 4, 8) * 0.3) * H * 1.1, 0, H); if (h <= 0) continue; ctx.fillStyle = ['#ffd45e', '#ffb43c', '#f08a3c'][Math.floor(hash(x >> 2, 9) * 3)]; ctx.fillRect(x, 0, 4, h); ctx.fillStyle = '#fff6d2'; ctx.fillRect(x, h - 8, 4, 8); } }
       else if (this.lost) { ctx.globalAlpha = 0.45 * Math.min(1, this.t * 6); ctx.fillStyle = '#8f1420'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
-      if (this.t > 0.5) { big(this.lost === 'wrath' ? 'Melted' : this.lost ? 'Vitaly got you' : 'Round won', W / 2, 108, 5, this.lost ? '#ffffff' : '#ffe2a0'); textOutlined(this.lost === 'wrath' ? 'You shot a puppy. Randy did not forgive it.' : this.lost ? '100 percentile. He never misses.' : 'Vitaly gone in ' + this.log[this.log.length - 1] + ' ms', W / 2, 150, '#ffffff', 0.5); }
+      if (this.t > 0.5) { big(this.lost === 'wrath' ? 'Melted' : this.lost ? 'Vitaly got you' : 'Round won', W / 2, 108, 5, this.lost ? '#ffffff' : '#ffe2a0'); textOutlined(this.lost === 'wrath' ? 'You shot a puppy. Randy did not forgive it.' : this.lost ? 'He never misses.' : 'Vitaly gone in ' + this.log[this.log.length - 1] + ' ms', W / 2, 150, '#ffffff', 0.5); }
     }
     if (this.phase === 'end') { ctx.globalAlpha = 0.66; ctx.fillStyle = '#07060c'; ctx.fillRect(0, 84, W, 136); ctx.globalAlpha = 1; const w = this.me > this.him; big(w ? 'ColHS wins' : 'Vitaly wins', W / 2, 98, 5, w ? '#ffe2a0' : '#ff8a7a'); big(this.me + ' - ' + this.him, W / 2, 142, 4, '#ffffff'); if (this.log.length) textOutlined('Fastest flick on Vitaly: ' + Math.min(...this.log) + ' ms', W / 2, 180, '#b9c1cb', 0.5); if (this.t > 1) big('Click to play again', W / 2, 196, 2, '#ffffff'); }
   },
@@ -4444,7 +4444,7 @@ const Story = {
     this.t += STEP; const t = this.t; this.shake *= Math.exp(-8 * STEP); City.step();
     for (const b of this.bits) { b.t += STEP; b.vy += 160 * STEP; b.x += b.vx * STEP; b.y = Math.min(this.G, b.y + b.vy * STEP); } this.bits = this.bits.filter(b => b.t < 0.7);
     if (this.kind === 'open') {
-      for (let i = 0; i < 5; i++) this.cue(0.5 + i * 0.56, 's' + i, () => { Music.spell('tread'); }); this.cue(1, 'bark', () => Music.spell('bark')); this.cue(4, 'randy', () => Music.gun('hum', -30)); if (t > 4 && t < 6 && Math.floor(t * 11) !== this.hum) { this.hum = Math.floor(t * 11); Music.gun('hum', (t - 5) * 45); }
+      for (let i = 0; i < 5; i++) this.cue(0.5 + i * 0.56, 's' + i, () => { Music.spell('tread'); }); this.cue(1, 'bark', () => Music.spell('bark')); this.cue(3.6, 'randy', () => Music.gun('hum', -30)); if (t > 3.6 && t < 6 && Math.floor(t * 11) !== this.hum) { this.hum = Math.floor(t * 11); Music.gun('hum', (t - 5) * 45); }
       this.cue(6.1, 'land', () => { this.shake = 7; this.puff(500, this.G, 26, '#d8c3a4', 90); Music.spell('impact'); Music.gun('servo', 25); }); this.cue(8, 'case', () => Music.gun('clank')); this.cue(8.9, 'aim', () => Music.gun('servo', 25)); this.cue(9.9, 'zoom', () => Music.gun('zoom')); if (t > 11.1) this.end();
     } else if (this.kind === 'win') {
       this.cue(0.5, 'spark', () => Music.gun('clank')); for (const k of [0.8, 1.15, 1.45, 1.7, 1.9, 2.05]) this.cue(k, 'p' + k, () => { this.puff(505, 230 + Math.random() * 30, 7, '#ffcf4a'); Music.gun('beep', 25, 1 - k / 2.2); }); this.cue(2.25, 'fall', () => { this.shake = 6; this.puff(500, this.G, 24, '#d8c3a4', 80); Music.gun('scrap'); }); this.cue(3.6, 'bark', () => Music.spell('bark')); this.cue(4.3, 'won', () => Music.gun('won')); if (t > 3.6 && t < 5 && Math.floor(t * 11) !== this.hum) { this.hum = Math.floor(t * 11); Music.gun('hum', -20); }
@@ -4474,8 +4474,11 @@ const Story = {
   vit(pose, f, x, y = 0) { ctx.save(); ctx.translate(Math.round(x), Math.round(this.G - 117 + y)); ctx.scale(-1, 1); ctx.drawImage(runArt('vit', pose, f), -52, 0); ctx.restore(); },
   shade(x, w) { ctx.globalAlpha = 0.22; ctx.fillStyle = '#1a1430'; ctx.fillRect(Math.round(x - w / 2), this.G - 1, Math.round(w), 4); ctx.fillRect(Math.round(x - w / 2 + 5), this.G + 3, Math.round(w - 10), 1); ctx.globalAlpha = 1; },
   big(s, x, y, k, col, a = 0.5) { const im = textImage(s.toUpperCase(), col, true); ctx.drawImage(im, Math.round(x - im.width * k * a), Math.round(y), im.width * k, im.height * k); },
-  card(from, to, name, line, x, col) { const t = this.t; if (t < from || t > to) return; const u = Math.min(1, (t - from) * 5, (to - t) * 5), y = 84 - (1 - u) * 6; ctx.globalAlpha = u * 0.55; ctx.fillStyle = '#0a0812'; const w = Math.max(textWidth(name.toUpperCase()) * 4, textWidth(line.toUpperCase()) * 2) + 26; ctx.fillRect(Math.round(x - w / 2), y - 8, w, 62); ctx.globalAlpha = u; this.big(name, x, y, 4, col); this.big(line, x, y + 34, 2, '#ffffff'); ctx.globalAlpha = 1; },
-  counter(n, x, y, col) { this.big(n + ' percentile', x, y, 2, col); },
+  card(from, to, name, line, x, col) { const t = this.t; if (t < from || t > to) return; const u = Math.min(1, (t - from) * 5, (to - t) * 5), y = 84 - (1 - u) * 6; ctx.globalAlpha = u * 0.55; ctx.fillStyle = '#0a0812'; const w = Math.max(textWidth(name.toUpperCase()) * 4, textWidth(line.toUpperCase()) * 2) + 26; ctx.fillRect(Math.round(x - w / 2), y - 8, w, line ? 62 : 44); ctx.globalAlpha = u; this.big(name, x, y, 4, col); if (line) this.big(line, x, y + 34, 2, '#ffffff'); ctx.globalAlpha = 1; },
+  bubble(s, x, y) {                                           // what someone says, kept on the screen
+    const im = textImage(s.toUpperCase(), '#1a1430', false), w = im.width * 2 + 14, X = Math.round(clamp(x - w / 2, 8, W - 8 - w)), Y = Math.round(y), r = (a, b, c, d, q) => { ctx.fillStyle = q; ctx.fillRect(a, b, c, d); }, T = Math.round(clamp(x, X + 10, X + w - 10));
+    r(X + 2, Y - 2, w - 4, 28, '#1a1430'); r(X, Y, w, 24, '#1a1430'); for (let i = 0; i < 9; i++) r(T - 8 + i, Y + 24 + i, 11 - i, 1, '#1a1430'); r(X + 2, Y, w - 4, 24, '#fffaf0'); for (let i = 0; i < 6; i++) r(T - 5 + i, Y + 24 + i, 6 - i, 1, '#fffaf0'); ctx.drawImage(im, X + 7, Y + 5, im.width * 2, im.height * 2);
+  },
   draw() {
     const t = this.t, k = this.kind; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = false; const j = paused ? 0 : this.shake; ctx.save(); ctx.translate(Math.round(Math.sin(time * 70) * j), Math.round(Math.cos(time * 57) * j * 0.6));
     const dive = k === 'open' ? clamp((t - 9.9) / 1, 0, 1) : 0, at = 190; if (dive) { const z = Math.pow(26, dive * dive), ex = at + 12, ey = this.G - 122 + 22; ctx.translate(ex + (W / 2 - ex) * Math.min(1, dive * 1.3), ey + (H / 2 - ey) * Math.min(1, dive * 1.3)); ctx.scale(z, z); ctx.translate(-ex, -ey); }   // into his eye
@@ -4485,28 +4488,29 @@ const Story = {
     if (k === 'lose') City.rain(false);
     if (dive > 0.45) { const R = (1 - (dive - 0.45) / 0.55) * 330; ctx.fillStyle = '#07060c'; for (let y = 0; y < H; y++) { const d = y - H / 2, a = R * R > d * d ? Math.sqrt(R * R - d * d) : 0; ctx.fillRect(0, y, W / 2 - a, 1); ctx.fillRect(W / 2 + a, y, W / 2 - a, 1); } }
     const fade = clamp(1 - t * 2, 0, 1); if (fade) { ctx.globalAlpha = fade; ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
-    if (k === 'open') { this.card(1.2, 3.9, 'ColHS', 'MBA, IIM Udaipur', 200, '#8fb4ff'); this.card(4.3, 5.9, 'Randy', 'Always in a hurry', 400, '#ffcf4a'); this.card(6.6, 8.7, '100 Percentile Vitaly', 'He has never missed', 400, '#ff8a7a'); if (!dive) this.big('Click to skip', W - 10, 342, 2, '#d6d9e6', 1); }
+    if (k === 'open') { this.card(1.2, 3.6, 'ColHS', '', 200, '#8fb4ff'); this.card(4.1, 5.9, 'Randy', 'Always in a hurry', 400, '#ffcf4a'); this.card(6.6, 8.7, 'Vitaly', 'He has never missed', 400, '#ff8a7a'); if (!dive) this.big('Click to skip', W - 10, 342, 2, '#d6d9e6', 1); }
     else if (t > (k === 'win' ? 3 : 2.8)) { const u = clamp((t - (k === 'win' ? 3 : 2.8)) * 3, 0, 1), w = k === 'win'; ctx.globalAlpha = u * 0.55; ctx.fillStyle = '#0a0812'; ctx.fillRect(W / 2 - 180, 24, 360, w && Match.log.length ? 134 : 118); ctx.globalAlpha = u; this.big(w ? 'ColHS wins' : 'Vitaly wins', W / 2, 32, 5, w ? '#ffe2a0' : '#ff8a7a'); this.big(Match.me + ' - ' + Match.him, W / 2, 68, 4, '#ffffff'); const f = w && Match.log.length; this.big(w ? 'The puppies knew all along' : 'The puppies are still on your side', W / 2, 102, 2, '#ffffff'); if (f) this.big('Fastest flick ' + Math.min(...Match.log) + ' ms', W / 2, 119, 2, '#8fe0a0'); this.big('Click to play again', W / 2, f ? 137 : 121, 2, '#ffe2a0'); ctx.globalAlpha = 1; }
   },
   open(t, at) {
     const u = clamp((t - 0.3) / 3.2, 0, 1), x = -60 + (at + 60) * u;
-    if (t > 4 && t < 6.2) { const X = -70 + (t - 4) * 360, c = runArt('kid', 'ride0', Math.floor(t * 14) & 1); ctx.drawImage(c, Math.round(X) - 52, this.G - 96); }   // passing behind them all
+    if (t > 3.6 && t < 6.2) { const p = (t - 3.6) / 2.6, X = -70 + 790 * (p + 0.12 * Math.sin(p * TAU)), c = runArt('kid', 'ride0', Math.floor(t * 14) & 1); ctx.drawImage(c, Math.round(X) - 52, this.G - 96); this.said = t > 3.85 && t < 6 ? X : null; } else this.said = null;   // passing behind them all
     this.shade(x, 40); this.trot('dog1', -110, 128, 0.7, 3.7, 1); this.trot('dog2', -160, 92, 0.9, 4, 1); this.trot('dog1', 330, t > 6 ? 268 : 330, 6.1, 6.7, 1);
     if (t < 3.5) this.hs('walk', Math.floor((x + 60) / 11.5) & 7, x); else if (t < 7.2) this.hs('stand', Math.floor(t * 1.6) & 1, at); else if (t < 8.7) this.hs('open', 0, at); else this.hs('aim', 0, at);
-    if (t > 5.7) { const f = clamp((t - 5.7) / 0.4, 0, 1); this.shade(500, 44 * f); this.vit(t > 8.9 ? 'aim' : 'stand', Math.floor(t * 3) % 3, 500, -330 * (1 - f * f)); if (t > 6.3) { const n = Math.min(100, Math.floor((t - 6.3) * 90)); this.counter(n, 500, this.G - 142, n < 100 ? '#ffcf4a' : '#ff5b3c'); } }
+    if (t > 5.7) { const f = clamp((t - 5.7) / 0.4, 0, 1); this.shade(500, 44 * f); this.vit(t > 8.9 ? 'aim' : 'stand', Math.floor(t * 3) % 3, 500, -330 * (1 - f * f)); }
     this.dog('dog2', 420, false, t > 6 ? 1 : -1, t > 6 && t < 6.5 ? Math.sin((t - 6) * TAU) * 14 : 0);
+    if (this.said !== null) this.bubble('Mai anda de k aata hu', this.said + 4, this.G - 128);
   },
   win(t, at) {
     if (t > 3.5) { const u = clamp((t - 3.5) / 1.4, 0, 1), X = -70 + 150 * (1 - (1 - u) ** 2), c = runArt('kid', u < 1 ? 'ride0' : 'cheer0', u < 1 ? Math.floor(t * 14) & 1 : 0); this.shade(X, 60); ctx.drawImage(c, Math.round(X) - 52, this.G - 86); }
-    this.shade(at, 40); this.shade(500, 48); const n = t < 0.6 ? 100 : t < 1.5 ? 99 : Math.max(0, Math.round(99 * (1 - ((t - 1.5) / 0.75) ** 2)));
-    this.vit(t < 2.25 ? t < 0.4 ? 'aim' : 'stand' : 'broken', t < 2.25 ? Math.floor(t * 12) % 3 : 0, 500 + (t < 2.25 && t > 0.5 ? Math.sin(t * 60) * 1.2 : 0)); if (t < 3) this.counter(n, 500, this.G - (t < 2.25 ? 142 : 116), n > 60 ? '#ff5b3c' : '#8d95a8');
+    this.shade(at, 40); this.shade(500, 48);
+    this.vit(t < 2.25 ? t < 0.4 ? 'aim' : 'stand' : 'broken', t < 2.25 ? Math.floor(t * 12) % 3 : 0, 500 + (t < 2.25 && t > 0.5 ? Math.sin(t * 60) * 1.2 : 0));
     if (t > 2.3 && Math.random() < 0.08 && !paused) this.puff(500, 240, 2, '#ffcf4a');
     if (t > 2.7) { const b = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }; b(135, this.G - 13, 21, 15, '#0f1020'); b(136, this.G - 12, 19, 13, '#7a4634'); b(136, this.G - 12, 19, 2, '#a86a48'); b(142, this.G - 15, 7, 2, '#5a3028'); b(144, this.G - 7, 3, 2, '#f0c86a'); }   // the OWM is packed away
     this.hs(t < 1.1 ? 'aim' : t < 2.7 ? 'lower' : t < 4.6 ? 'tie' : 'crouch', 0, at);
     this.trot('dog1', 660, 232, 3, 4.7, -1); this.trot('dog2', 700, 262, 3.1, 5, -1); this.trot('dog2', 800, 330, 3.2, 5.6, -1); this.trot('dog1', 760, 296, 3.3, 5.4, -1);
   },
   lose(t, at) {
-    this.shade(500, 44); this.vit(t < 1.4 ? 'aim' : 'stand', Math.floor(t * 3) % 3, 500); this.counter(100, 500, this.G - 142, '#ff5b3c');
+    this.shade(500, 44); this.vit(t < 1.4 ? 'aim' : 'stand', Math.floor(t * 3) % 3, 500);
     if (t > 2.4) { ctx.fillStyle = '#6a7488'; ctx.fillRect(at - 32, this.G - 17, 34, 19); ctx.fillStyle = '#aab2c0'; ctx.fillRect(at - 34, this.G - 19, 38, 3); } this.shade(at, 44); this.hs(t < 1.2 ? 'aim' : t < 2.6 ? 'lower' : 'sad', 0, at);
     this.trot('dog1', -60, 122, 3.6, 5.2, 1); this.trot('dog2', 420, 296, 4.2, 5.4, -1);
   },
