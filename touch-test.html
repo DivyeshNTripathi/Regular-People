@@ -135,7 +135,7 @@ const Touch = {
   ],
   set(on) { if (on !== this.on) { this.drop(); this.on = on; } },
   build() {
-    const css = document.createElement('style'); css.textContent = 'html{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}#touch{position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:0;bottom:env(safe-area-inset-bottom);pointer-events:none;display:none}#touch canvas{position:absolute;opacity:.6}#touch canvas.on{opacity:1;filter:brightness(1.35)}#touch canvas.call{opacity:1;animation:call .5s steps(2) infinite}@keyframes call{50%{filter:brightness(1.7)}}#turn{position:fixed;inset:0;background:#07060c;color:#ffe2a0;display:none;align-items:center;justify-content:center}#turn canvas{width:min(80vw,420px)}';
+    const css = document.createElement('style'); css.textContent = 'html{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}#touch{position:fixed;z-index:5;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:0;bottom:env(safe-area-inset-bottom);pointer-events:none;display:none}#touch canvas{position:absolute;opacity:.6}#touch canvas.on{opacity:1;filter:brightness(1.35)}#touch canvas.call{opacity:1;animation:call .5s steps(2) infinite}@keyframes call{50%{filter:brightness(1.7)}}#turn{position:fixed;z-index:6;inset:0;background:#07060c;color:#ffe2a0;display:none;align-items:center;justify-content:center}#turn canvas{width:min(80vw,420px)}';
     document.head.append(css); this.box = document.createElement('div'); this.box.id = 'touch'; this.turn = document.createElement('div'); this.turn.id = 'turn'; document.body.append(this.box, this.turn); this.turn.append(textImage('TURN YOUR PHONE SIDEWAYS', '#ffe2a0', true));
     const disc = (n, paint) => { const c = makeCanvas(n, n), g = c.getContext('2d'), m = (n - 1) / 2; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const col = paint(Math.hypot(x - m, y - m), m, x, y); if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); } } return c; };
     this.LAYOUT.forEach(b => {
@@ -173,7 +173,7 @@ const Touch = {
     if (onPauseButton(e)) { setPaused(true); return; }
     if (Memories.now) { Input.push(t, true, 'Space'); Input.push(t, false, 'Space'); return; }
     if (this.again) { const [gx, gy] = toGame(e); if (Math.abs(gx - W / 2) < 120 && gy > 300) { Input.push(t, true, 'KeyR'); Input.push(t, false, 'KeyR'); return; } }
-    if (stage === 3) { if (this.fighting) { const busy = [...this.fingers.values()].map(q => q.code); f.code = TAPS.find(c => !busy.includes(c)); if (f.code) { f.role = 'tap'; Input.push(t, true, f.code); } } return; }   // the whole screen is one button; Run.thumb decides what it means
+    if (stage === 3 || stage === 1) { if (this.fighting) { const busy = [...this.fingers.values()].map(q => q.code); f.code = TAPS.find(c => !busy.includes(c)); if (f.code) { f.role = 'tap'; Input.push(t, true, f.code); } } return; }   // the whole screen is one button; Run.thumb and Hands decide what it means
     if (stage === 4) { Duel.tap(e); return; }
     let best = null, near = 1.3; if (this.fighting) for (const b of this.LAYOUT) { if (b.id === 'raise' && stage === 1) continue; const d = Math.hypot(x - b.x, y - b.y) / b.r; if (d < near) { near = d; best = b; } }   // near enough counts
     if (best) { f.role = 'button'; f.b = best; Input.push(t, true, best.code); for (const c of best.el) c.classList.add('on'); return; }
@@ -198,8 +198,8 @@ const Touch = {
     const turn = this.on && this.sideways; if (turn && !paused && !Title.on) setPaused(true);
     const play = this.on && !paused && !Title.on && !Memories.now, call = play && (stage === 2 && enemy.state === 'staggered' && !enemy.called && player.state !== 'raise'), key = [this.on, turn, play, this.fighting, stage, call].join(); if (key === this.shown) return;
     this.shown = key; this.turn.style.display = turn ? 'flex' : 'none'; this.box.style.display = play ? 'block' : 'none'; if (!play) this.drop();
-    this.stick.base.style.display = this.stick.knob.style.display = stage > 2 ? 'none' : 'block';
-    for (const b of this.LAYOUT) b.el.forEach((c, s) => { c.style.display = this.fighting && s === stage - 1 && b.name[s] ? 'block' : 'none'; c.classList.toggle('call', call && b.id === 'raise'); });
+    this.stick.base.style.display = this.stick.knob.style.display = stage === 2 ? 'block' : 'none';
+    for (const b of this.LAYOUT) b.el.forEach((c, s) => { c.style.display = this.fighting && stage === 2 && s === 1 && b.name[s] ? 'block' : 'none'; c.classList.toggle('call', call && b.id === 'raise'); });
   },
 };
 addEventListener('pointerdown', e => Touch.down(e)); addEventListener('pointermove', e => Touch.move(e)); addEventListener('pointerup', e => Touch.up(e, false)); addEventListener('pointercancel', e => Touch.up(e, true));
@@ -839,14 +839,15 @@ const knight = {
     this.ox = this.x; this.oy = this.y; this.stateTime += STEP; this.deflectLeft -= STEP;
     this.attackCd = Math.max(0, this.attackCd - STEP); this.flash = Math.max(0, this.flash - STEP); this.staFlash = Math.max(0, this.staFlash - STEP);
     this.healthLag += (this.health - this.healthLag) * STEP * 5;
-    const C = this.C, still = Ending.on && Ending.t < Ending.FREE, ix = still ? 0 : Input.axis('KeyA', 'KeyD'), iy = still ? 0 : Input.axis('KeyW', 'KeyS'), moving = !!(ix || iy);
-    const hit = a => !Ending.on && KEYS[a].some(k => Input.pressed.has(k)), guardHeld = !Ending.on && KEYS.guard.some(k => Input.down(k));
+    const C = this.C, still = Ending.on && Ending.t < Ending.FREE, one = Hands.on, [ax, ay] = one ? Hands.walk() : [Input.axis('KeyA', 'KeyD'), Input.axis('KeyW', 'KeyS')], ix = still ? 0 : ax, iy = still ? 0 : ay, moving = !!(ix || iy);
+    const tap = one && !Ending.on && TAPS.some(k => Input.pressed.has(k)) ? Hands.act : '';
+    const hit = a => tap === a || !Ending.on && KEYS[a].some(k => Input.pressed.has(k)), guardHeld = !Ending.on && (KEYS.guard.some(k => Input.down(k)) || one && Hands.holding);
 
     // --- input buffer: the newest press waits briefly for the current action to finish
     for (const a of ['attack', 'dodge', 'guard']) if (hit(a)) { this.buffered = a; this.bufferTime = C.buffer; if (a === 'guard') Training.guardPressed(); }
     if (!guardHeld || hit('guard')) this.guardLock = false;
     if (this.buffered) {
-      if (this.can(this.buffered)) { const a = this.buffered; this.buffered = null; this.begin(a, ix, iy); }
+      if (this.can(this.buffered)) { const a = this.buffered; this.buffered = null; if (one) { if (a === 'guard') Hands.hold(); this.begin(a, ...Hands.way(a)); } else this.begin(a, ix, iy); }
       else if ((this.bufferTime -= STEP) < 0) this.buffered = null;
     }
 
@@ -1472,6 +1473,55 @@ const Training = {
     else if (r === 'block') this.say(ms < 700 ? 'BLOCKED - PRESSED ' + ms + ' MS BEFORE IMPACT' : 'BLOCKED', '#8d95a8');
     else if (ms < 700) this.say('TOO EARLY AND LET GO - PRESSED ' + ms + ' MS BEFORE IMPACT', '#dc3f4d');
     else this.say('HIT', '#dc3f4d');
+  },
+};
+
+/* =====================================================================
+   9b-3. HANDS  (touch only: one finger fights as Daisy, and what the enemy is doing decides what a tap means)
+   A quick swing: guard until it lands, and a deflect if the tap was well timed. A slow wind-up: dodge. Otherwise: hit.
+   She walks by herself. All timings are the same as with a keyboard.
+   ===================================================================== */
+const Hands = {
+  SLOW: 0.6, LEAD: { swing: 0.4, slow: 0.4 },                // a wind-up longer than SLOW must be dodged; LEAD = how long before the blow the word flashes, so there is time to react
+  brace: null, walking: false,
+  get on() { return Touch.on && stage === 1; },
+  get next() { const e = enemy, i = e.attacking ? e.move.blows.findIndex((b, k) => e.t < b.at + e.activeFor && !e.done[k]) : -1; return i; },
+  get phase() {
+    if (Ending.on || player.state === 'down' || player.state === 'deathblow' || enemy.state === 'unmasked') return '';
+    if (enemy.state === 'staggered') return curve.open ? 'finish' : ''; if (this.next >= 0) return enemy.move.windup > this.SLOW ? 'slow' : 'swing'; return enemy !== curve || enemy.attacking || enemy.state === 'reel' ? 'hit' : 'ready';   // between its attacks there is nothing to hit: a wasted tap raises her guard and costs breath, so hammering does not win
+  },
+  get act() { return { swing: 'guard', slow: 'dodge', ready: 'guard', hit: 'attack', finish: 'attack' }[this.phase]; },
+  /* the guard stays up on its own until the blow she raised it for has landed */
+  hold() { this.brace = this.next < 0 ? null : { at: enemy.startStep, i: this.next }; },
+  get holding() { const b = this.brace, e = enemy; if (!b) return false; if (e.attacking && e.startStep === b.at && !e.done[b.i] && e.t < e.move.blows[b.i].at + e.activeFor) return true; this.brace = null; return false; },
+  toward(x, y) { const a = Math.round(Math.atan2(y - player.y, x - player.x) / (Math.PI / 4)) * Math.PI / 4; return [Math.round(Math.cos(a)), Math.round(Math.sin(a))]; },
+  walk() {                                                    // up to sword's reach, and then she stands her ground
+    if (Ending.on || this.next >= 0 || player.state === 'down') return [0, 0]; const d = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+    if (d > 51) this.walking = true; else if (d < 45) this.walking = false; return this.walking ? this.toward(enemy.x, enemy.y) : [0, 0];
+  },
+  way(action) {
+    if (action !== 'dodge') return this.toward(enemy.x, enemy.y); const p = player, e = enemy, b = this.next >= 0 && e.move.blows[this.next], [hx, hy] = b && b.over ? e.slamPoint() : [e.x, e.y], ed = Math.hypot(e.x - p.x, e.y - p.y) || 1; let best = [0, 1], top = -1e9;
+    for (let k = 0; k < 8; k++) {                              // clear of the blow, not through the enemy, and not into a corner
+      const ix = Math.round(Math.cos(k * Math.PI / 4)), iy = Math.round(Math.sin(k * Math.PI / 4)), n = Math.hypot(ix, iy), q = { x: p.x + ix / n * COMBAT.dodge.distance, y: p.y + iy / n * COMBAT.dodge.distance, r: p.r }; confine(q);
+      const v = Math.min(80, Math.hypot(q.x - hx, q.y - hy)) - Math.hypot(q.x - CX, q.y - CY) * 0.12 - ((ix * (e.x - p.x) + iy * (e.y - p.y)) / n / ed > 0.3 ? 200 : 0); if (v > top) { top = v; best = [ix, iy]; }
+    }
+    return best;
+  },
+  /* the instruction, under the floor: [words, colour, flashing, how much of the wait is left, how much of that is the moment] */
+  get cue() {
+    const f = this.phase; if (!f) return null; if (f === 'finish') return ['Tap now - Finish it', '#ff6a42', true];
+    if (f === 'hit') { const near = Math.hypot(enemy.x - player.x, enemy.y - player.y) - enemy.r <= COMBAT.attack.reach + 4; return !near ? null : enemy === curve || enemy.attacking ? ['Tap now - Hit', '#8fe0a0', true] : ['Tap - Hit', '#8fe0a0', false]; }
+    if (f === 'ready') return enemy.planned ? ['Get ready', '#b9c1cb', false] : null;
+    const i = this.next, wait = enemy.move.blows[i].at - enemy.t, now = wait <= this.LEAD[f], span = f === 'slow' ? 1 : 0.5, bar = [clamp(wait / span, 0, 1), (f === 'slow' ? this.LEAD.slow : COMBAT.deflect.windows[0]) / span];
+    if (f === 'slow') return player.state === 'dodge' ? null : now ? ['Tap now - Dodge', '#8fe8ff', true, ...bar] : ['Slow swing - Wait', '#b9c1cb', false, ...bar];
+    if (this.brace && this.brace.i === i && !player.parrying) return ['Guarding', '#b9c1cb', false, ...bar];
+    return now ? ['Tap now - Deflect', '#ffe2a0', true, ...bar] : ['Tap - Guard', '#b9c1cb', false, ...bar];
+  },
+  draw() {
+    const c = this.cue; if (!c || Memories.now || paused) return; const [words, col, hot, left, sweet] = c, lit = hot && (time * 9 | 0) % 2 === 0, im = textImage(words.toUpperCase(), lit ? '#ffffff' : col, true), k = hot ? 3 : 2, w = im.width * k, x = Math.round(CX - w / 2), y = 332 - Math.round(im.height * k / 2);
+    ctx.globalAlpha = hot ? 0.75 : 0.5; ctx.fillStyle = '#0a0812'; ctx.fillRect(x - 8, y - 2, w + 16, im.height * k + 3); if (hot) { ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.fillRect(x - 8, y - 2, 2, im.height * k + 3); ctx.fillRect(x + w + 6, y - 2, 2, im.height * k + 3); }
+    ctx.globalAlpha = hot ? 1 : 0.85; ctx.imageSmoothingEnabled = false; ctx.drawImage(im, x, y, w, im.height * k); ctx.globalAlpha = 1;
+    if (left !== undefined) { const n = Math.round(70 * left), m = Math.round(70 * sweet); ctx.fillStyle = '#0a0812'; ctx.fillRect(CX - 72, 345, 144, 6); ctx.fillStyle = '#34364e'; ctx.fillRect(CX - 70, 346, 140, 4); ctx.fillStyle = '#82513a'; ctx.fillRect(CX - m, 346, m * 2, 4); ctx.fillStyle = left <= sweet ? '#ffffff' : col; ctx.fillRect(CX - n, 346, n * 2, 4); }   // closes on the middle as the blow lands
   },
 };
 
@@ -4946,7 +4996,7 @@ function drawHud() {
     const full = curve.state === 'staggered', w = Math.round(80 * (full ? 1 : curve.postureShown / POSTURE.max)), lit = full && (time * 8 | 0) % 2 === 0;   // grows outward from the middle
     ctx.fillStyle = '#0a0812'; ctx.fillRect(W / 2 - 82, 21, 164, 5); ctx.fillStyle = '#15131f'; ctx.fillRect(W / 2 - 80, 22, 160, 3);
     ctx.fillStyle = lit ? '#ffffff' : full || w > 60 ? '#ff6a42' : '#d3a03a'; ctx.fillRect(W / 2 - w, 22, w * 2, 3); ctx.fillStyle = '#fff6d2'; ctx.fillRect(W / 2, 21, 1, 5);
-    if (full) textOutlined(curve.open ? Touch.on ? 'Deathblow available - Attack' : 'Deathblow available - J / LMB' : 'Deathblow available - Get close', W / 2, 30, lit ? '#ffffff' : '#ff6a42', 0.5);
+    if (full) textOutlined(curve.open ? Touch.on ? 'Deathblow available' : 'Deathblow available - J / LMB' : 'Deathblow available - Get close', W / 2, 30, lit ? '#ffffff' : '#ff6a42', 0.5);
   } else if (enemy === mourner || enemy === arch) {
     const mourner = enemy; textOutlined(enemy === arch ? arch.name : 'Practice: ' + PATTERNS[enemy.drill][0], W / 2, 4, '#d6d9e6', 0.5); bar(W / 2 - 110, 13, 220, 4, enemy.health / enemy.maxHealth, enemy.healthLag / enemy.maxHealth, enemy === arch ? ['#c23a40', '#5c162a'] : ['#adb1c8', '#575a76']);
     const full = mourner.state === 'staggered', w = Math.round(80 * (full ? 1 : mourner.postureShown / 100)), blink = full && (time * 8 | 0) % 2 === 0;
@@ -4959,7 +5009,8 @@ function drawHud() {
     textOutlined('Training: ' + DRILLS[enemy.drill].name, W / 2, 5, '#b9c1cb', 0.5);
     textOutlined(`Deflect ${c.deflect}   Block ${c.block}   Evade ${c.evade}   Hit ${c.hit}   Landed ${c.landed}`, W / 2, 13, '#8d95a8', 0.5);
   }
-  if (Training.noteTime > 0) textOutlined(Training.note, W / 2, 324, Training.noteColor, 0.5);
+  if (Hands.on) Hands.draw();
+  if (Training.noteTime > 0 && !(Hands.on && enemy === curve)) textOutlined(Training.note, W / 2, Hands.on ? 22 : 324, Training.noteColor, 0.5);
 }
 
 function drawDebug(ix, iy) {
