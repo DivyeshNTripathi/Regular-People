@@ -124,7 +124,12 @@ const KEYS = { attack: ['KeyJ', 'Mouse0'], dodge: ['Space'], guard: ['ShiftLeft'
    ===================================================================== */
 const TAPS = ['Tap0', 'Tap1', 'Tap2'];                         // a finger anywhere on the screen, in the ride
 const Touch = {
-  forced: /[?&]touch\b/.test(location.search), coarse: matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0,
+  /* Casual Edition = touch. Hardcore Edition (?hardcore) = the keyboard and mouse game, even on a phone; there a finger only works the menus */
+  hard: /[?&]hardcore\b/.test(location.search), forced: /[?&]touch\b/.test(location.search) && !/[?&]hardcore\b/.test(location.search), phone: matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0, finger: false,
+  get coarse() { return this.phone && !this.hard; },
+  LINK: { x: W / 2, y: 331, w: 128, h: 29 }, get linked() { return Title.on && Menu.page === 'main' && (this.on || this.hard); },
+  onLink(e) { if (!this.linked) return false; const [x, y] = toGame(e), l = this.LINK; return Math.abs(x - l.x) <= l.w && y >= l.y && y <= l.y + l.h + 12; },
+  other() { location.href = location.pathname + (this.hard ? this.phone ? '' : '?touch' : '?hardcore'); },
   on: false, fingers: new Map(), box: null, stick: null, buttons: [], turn: null, unit: 75, shown: '', wentFull: false,
   STICK: ['KeyD', 'KeyS', 'KeyA', 'KeyW'],                    // right, down, left, up
   LAYOUT: [                                                   // place in thumb units from the bottom right corner, and size
@@ -166,8 +171,13 @@ const Touch = {
   drop() { for (const f of this.fingers.values()) f.role = 'none'; if (this.stick) { this.stick.dir = -1; for (const b of this.LAYOUT) for (const c of b.el) c.classList.remove('on'); this.moveStick(...this.stick.home, ...this.stick.home); } },
   get again() { return (Ending.on && Ending.t > Ending.FREE + 2) || (stage === 2 && Dawn.t > 21) || (stage === 3 && Run.state === 'done' && Run.since > 1.5); },
   down(e) {
+    if (this.hard) {
+      if (e.pointerType === 'mouse') return; this.finger = true; const f = { role: 'none' }; this.fingers.set(e.pointerId, f);
+      if (this.onLink(e)) f.role = 'link'; else if (Title.on && Title.waiting) f.role = 'wake'; else if (paused || Title.on) { f.role = 'menu'; const i = Menu.hit(e); if (i >= 0) Menu.sel = i; } else if (onPauseButton(e)) setPaused(true); return;
+    }
     if (e.pointerType !== 'mouse' || this.forced) this.set(true); else if (!this.coarse) this.set(false); if (!this.on) return; if (this.fingers.has(e.pointerId)) this.up(e, true);   // its lift was never reported
     const f = { role: 'none' }, x = e.clientX, y = e.clientY, t = e.timeStamp; this.fingers.set(e.pointerId, f); if (this.sideways) return;
+    if (this.onLink(e)) { f.role = 'link'; return; }
     if (Title.on && Title.waiting) { f.role = 'wake'; return; }
     if (paused || Title.on) { f.role = 'menu'; const i = Menu.hit(e); if (i >= 0) Menu.sel = i; return; }
     if (onPauseButton(e)) { setPaused(true); return; }
@@ -185,6 +195,7 @@ const Touch = {
     if (f.role === 'stick') { this.steer(-1, t); this.moveStick(...this.stick.home, ...this.stick.home); }
     else if (f.role === 'tap') Input.push(t, false, f.code);
     else if (f.role === 'button') { Input.push(t, false, f.b.code); for (const c of f.b.el) c.classList.remove('on'); }
+    else if (f.role === 'link') { if (!lost && this.onLink(e)) this.other(); }
     else if (f.role === 'wake') { if (!lost) Title.wake(); }
     else if (f.role === 'menu' && !lost && (paused || Title.on)) { if (!Title.on && onPauseButton(e)) setPaused(false); else Menu.choose(Menu.hit(e)); this.full(); }
   },
@@ -206,7 +217,7 @@ addEventListener('pointerdown', e => Touch.down(e)); addEventListener('pointermo
 for (const ev of ['touchstart', 'touchmove']) document.addEventListener(ev, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // no scrolling, zooming or pretend mouse clicks
 
 let paused = false, resumedAt = -999;
-const PAUSE_SMALL = { x: 14, y: 5, w: 11, h: 11 }, PAUSE_BIG = { x: 8, y: 6, w: 24, h: 24 }, pauseBox = () => Touch.on ? PAUSE_BIG : PAUSE_SMALL;
+const PAUSE_SMALL = { x: 14, y: 5, w: 11, h: 11 }, PAUSE_BIG = { x: 8, y: 6, w: 24, h: 24 }, pauseBox = () => Touch.on || Touch.finger ? PAUSE_BIG : PAUSE_SMALL;
 function setPaused(on) {                                      // the fight and the sound stop together, so they stay in step
   if (Title.on || on === paused) return;
   paused = on; Input.clear(); Menu.typed(); Menu.page = 'main'; Menu.sel = 0;
@@ -269,11 +280,11 @@ const Menu = {
   back() { const was = { levels: 'Level select', practice: 'Practice', aim: 'Aim settings' }[this.page]; this.go('main', 0); this.sel = Math.max(0, this.items().findIndex(i => i[0] === was)); },
   get small() { return this.page === 'practice'; },             // a long list, so it is set in small type
   rowY(i) { return (Title.on ? 146 : 136) + i * (this.small ? 12 : 21); },
-  get boxed() { return Touch.on || this.page === 'levels' || this.bar; },
+  get boxed() { return Touch.on || Touch.finger || this.page === 'levels' || this.bar; },
   get bar() { return Title.on && this.page === 'main'; },      // along the bottom of the cover, so nobody is hidden
   cell(i) {                                                   // a box for each choice; the practice list on touch is in two columns. x is the middle, w half the width
     const items = this.items(), n = items.length;
-    if (this.bar) { const wide = items.map(q => textWidth(q[0].toUpperCase()) * 2), pad = Math.min(30, (W - 16 - 6 * (n - 1) - wide.reduce((a, b) => a + b)) / n); let x = (W - wide.reduce((a, b) => a + b + pad, 6 * (n - 1))) / 2; for (let k = 0; k < i; k++) x += wide[k] + pad + 6; const w = (wide[i] + pad) / 2; return { x: Math.round(x + w), y: 316, w: Math.round(w), h: 30 }; }
+    if (this.bar) { const wide = items.map(q => textWidth(q[0].toUpperCase()) * 2), pad = Math.min(30, (W - 16 - 6 * (n - 1) - wide.reduce((a, b) => a + b)) / n); let x = (W - wide.reduce((a, b) => a + b + pad, 6 * (n - 1))) / 2; for (let k = 0; k < i; k++) x += wide[k] + pad + 6; const w = (wide[i] + pad) / 2; return { x: Math.round(x + w), y: Touch.linked ? 298 : 316, w: Math.round(w), h: 30 }; }
     if (this.page === 'levels') return i < LEVELS.length ? { x: W / 2 + (i - (LEVELS.length - 1) / 2) * 146, y: 106, w: 67, h: 142 } : { x: W / 2, y: 258, w: 67, h: 28 };
     const pair = this.page === 'practice' && i < n - 1, y0 = this.page === 'practice' ? 122 : 106, step = this.page === 'practice' ? 40 : 34;
     return { x: pair ? W / 2 + (i % 2 ? 114 : -114) : W / 2, y: y0 + (this.page === 'practice' ? pair ? i >> 1 : (n - 1) / 2 : i) * step, w: pair ? 110 : 105, h: step - 4 };
@@ -299,10 +310,10 @@ const Menu = {
   draw() {
     const cover = Title.on, small = this.small, wide = small ? 62 : cover ? 105 : 130, tall = small ? 11 : 18, big = (s, y, k, col, x = W / 2) => { const img = textImage(s.toUpperCase(), col, true); ctx.imageSmoothingEnabled = false; ctx.drawImage(img, Math.round(x - img.width * k / 2), y, img.width * k, img.height * k); ctx.imageSmoothingEnabled = true; };
     if (cover && Title.waiting) {                            // nothing to choose yet: one tap brings the music and the menu
-      const w = 105, y = 314; ctx.globalAlpha = 0.78; ctx.fillStyle = '#1d1533'; ctx.fillRect(W / 2 - w, y, w * 2, 34); ctx.globalAlpha = 1; ctx.fillStyle = '#dc3f4d'; ctx.fillRect(W / 2 - w, y, 2, 34); ctx.fillStyle = '#9b7cf0'; ctx.fillRect(W / 2 + w - 2, y, 2, 34);
+      const w = 105, y = Touch.linked ? 294 : 314; ctx.globalAlpha = 0.78; ctx.fillStyle = '#1d1533'; ctx.fillRect(W / 2 - w, y, w * 2, 34); ctx.globalAlpha = 1; ctx.fillStyle = '#dc3f4d'; ctx.fillRect(W / 2 - w, y, 2, 34); ctx.fillStyle = '#9b7cf0'; ctx.fillRect(W / 2 + w - 2, y, 2, 34);
       big(Touch.on ? 'Tap to begin' : 'Press any key', y + 10, 2, time % 1.5 < 0.95 ? '#ffe2a0' : '#ffffff'); return;
     }
-    if (cover && this.page !== 'main') { ctx.globalAlpha = 0.62; ctx.fillStyle = '#0e0a1c'; ctx.fillRect(0, 77, W, H - 77); ctx.globalAlpha = 1; if (this.page === 'levels') big('Choose a level', 84, 2, '#ffe2a0'); }
+    if (cover && this.page !== 'main') { ctx.globalAlpha = 0.62; ctx.fillStyle = '#0e0a1c'; ctx.fillRect(0, 77, W, H - 77); ctx.globalAlpha = 1; if (this.page === 'levels') big('Choose a level', Touch.on || Touch.hard ? 91 : 84, 2, '#ffe2a0'); }
     if (cover) { if (this.page === 'practice' && !Touch.on) { ctx.globalAlpha = 0.85; ctx.fillStyle = '#120c22'; const y0 = this.rowY(0) - (small ? 7 : 9); ctx.fillRect(W / 2 - wide - (small ? 4 : 7), y0, (wide + (small ? 4 : 7)) * 2, this.rowY(this.items().length - 1) + (small ? 12 : 22) - y0); ctx.globalAlpha = 1; } }
     else big({ main: 'Paused', levels: 'Level select', practice: 'Practice', aim: 'Aim settings' }[this.page], Touch.on ? 62 : 74, 3, '#e6ebee');
     if (this.boxed) {
@@ -320,7 +331,7 @@ const Menu = {
   },
 };
 function onPauseButton(e) {
-  const [x, y] = toGame(e), b = pauseBox(), m = Touch.on ? 9 : 5;
+  const [x, y] = toGame(e), b = pauseBox(), m = Touch.on || Touch.finger ? 9 : 5;
   return x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
 }
 addEventListener('keydown', e => {
@@ -336,7 +347,7 @@ addEventListener('keyup', e => {
   Input.push(e.timeStamp, false, e.code);
   if (e.code.startsWith('Shift') && !e.shiftKey) { Input.push(e.timeStamp, false, 'ShiftLeft'); Input.push(e.timeStamp, false, 'ShiftRight'); }
 });
-addEventListener('mousedown', e => { if (Touch.on) return; Input.mouse = toGame(e); if (Title.on && Title.waiting) { Title.wake(); return; } if (paused || Title.on) { if (e.button === 0) { if (!Title.on && onPauseButton(e)) setPaused(false); else Menu.choose(Menu.hit(e)); } return; } if (stage === 4) { Duel.press(e); return; } if (e.button === 0 && onPauseButton(e)) { setPaused(true); return; } if (e.button !== 1) Input.push(e.timeStamp, true, 'Mouse' + e.button); });
+addEventListener('mousedown', e => { if (Touch.on) return; Input.mouse = toGame(e); if (e.button === 0 && Touch.onLink(e)) { Touch.other(); return; } if (Title.on && Title.waiting) { Title.wake(); return; } if (paused || Title.on) { if (e.button === 0) { if (!Title.on && onPauseButton(e)) setPaused(false); else Menu.choose(Menu.hit(e)); } return; } if (stage === 4) { Duel.press(e); return; } if (e.button === 0 && onPauseButton(e)) { setPaused(true); return; } if (e.button !== 1) Input.push(e.timeStamp, true, 'Mouse' + e.button); });
 addEventListener('mouseup', e => { if (stage === 4) Duel.lift(e); if (!Touch.on) Input.push(e.timeStamp, false, 'Mouse' + e.button); });
 addEventListener('blur', () => { Input.clear(); setPaused(true); if (Title.on && Music.ac) Music.ac.suspend(); }); addEventListener('focus', () => { if (Title.on && Music.ac) Music.start(); });   // looking away pauses too
 document.addEventListener('visibilitychange', () => { if (document.hidden) { Input.clear(); setPaused(true); if (Title.on && Music.ac) Music.ac.suspend(); } });
@@ -887,7 +898,7 @@ const knight = {
       this.vx = left > STEP ? dx / d * (27 - d) / left : 0; this.vy = left > STEP ? dy / d * (27 - d) / left : 0;
     } else {
       const inv = ix && iy ? Q : 1; let tx = 0, ty = 0, go = false;
-      if (this.free || guard || this.state === 'cast') { const sp = PLAYER.speed * (guard ? C.guard.moveScale : this.state === 'cast' ? 0.72 : 1); tx = ix * inv * sp; ty = iy * inv * sp; go = moving; }
+      if (this.free || guard || this.state === 'cast') { const sp = PLAYER.speed * (one ? Hands.pace : 1) * (guard ? C.guard.moveScale : this.state === 'cast' ? 0.72 : 1); tx = ix * inv * sp; ty = iy * inv * sp; go = moving; }
       else if (this.state === 'attack' && this.stateTime < 0.12) { const n = Math.hypot(this.fx, this.fy); tx = this.fx / n * 90; ty = this.fy / n * 90; }
       const rate = PLAYER.speed / (go ? PLAYER.accelTime : PLAYER.stopTime) * STEP;
       const dx = tx - this.vx, dy = ty - this.vy, d = Math.hypot(dx, dy);
@@ -1281,7 +1292,7 @@ const curve = {
         if (dist <= mv.range && mv.starts.some(s => when % BAR === s * BEAT)) { this.move = mv; this.startStep = when; this.planned = true; if (!far) this.moveIndex++; }
       }
       this.state = dist > 50 && up && this.wake <= 0 ? 'approach' : 'idle';
-      if (this.state === 'approach') speed = dist > 150 ? 110 : 66;
+      if (this.state === 'approach') speed = Hands.on ? dist > 150 ? 160 : 118 : dist > 150 ? 110 : 66;
       turn(5);
       if (this.planned && songSteps >= this.startStep) { this.planned = false; this.attacking = true; this.extra = this.breaks * 0.25; prevT = -1; this.done = this.move.blows.map(() => null); }
     }
@@ -1483,7 +1494,7 @@ const Training = {
    ===================================================================== */
 const Hands = {
   SLOW: 0.6, LEAD: { swing: 0.4, slow: 0.4 },                // a wind-up longer than SLOW must be dodged; LEAD = how long before the blow the word flashes, so there is time to react
-  brace: null, walking: false,
+  brace: null, walking: false, pace: 1, goal: null, goalAt: 0, rest: false, side: 1, lastWay: -1, lure: false, dir: [0, 0], dirAt: 0, was: '',
   get on() { return Touch.on && stage === 1; },
   get next() { const e = enemy, i = e.attacking ? e.move.blows.findIndex((b, k) => e.t < b.at + e.activeFor && !e.done[k]) : -1; return i; },
   get phase() {
@@ -1495,17 +1506,34 @@ const Hands = {
   hold() { this.brace = this.next < 0 ? null : { at: enemy.startStep, i: this.next }; },
   get holding() { const b = this.brace, e = enemy; if (!b) return false; if (e.attacking && e.startStep === b.at && !e.done[b.i] && e.t < e.move.blows[b.i].at + e.activeFor) return true; this.brace = null; return false; },
   toward(x, y) { const a = Math.round(Math.atan2(y - player.y, x - player.x) / (Math.PI / 4)) * Math.PI / 4; return [Math.round(Math.cos(a)), Math.round(Math.sin(a))]; },
-  walk() {                                                    // up to sword's reach, and then she stands her ground
-    if (Ending.on || this.next >= 0 || player.state === 'down') return [0, 0]; const d = Math.hypot(enemy.x - player.x, enemy.y - player.y);
-    if (d > 51) this.walking = true; else if (d < 45) this.walking = false; return this.walking ? this.toward(enemy.x, enemy.y) : [0, 0];
+  /* She leads and it follows: between attacks she runs for open floor and lets it chase her, sidesteps while it swings, gives ground while it winds up, and darts in when it is open */
+  walk() {
+    this.pace = 1; const p = player, e = enemy, d = Math.hypot(e.x - p.x, e.y - p.y), f = this.phase; if (!f || p.state === 'down') return [0, 0];
+    if (f !== this.was) { this.was = f; this.dirAt = 0; if (f === 'swing') this.side = Math.random() < 0.5 ? -1 : 1; if (f === 'ready') { this.lure = !this.lure && Math.random() < 0.55; this.rest = false; if (this.lure) this.goal = null; } }
+    if (e !== curve) { if (this.next >= 0) return [0, 0]; if (d > 51) this.walking = true; else if (d < 45) this.walking = false; return this.walking ? this.toward(e.x, e.y) : [0, 0]; }
+    if (f === 'hit' || f === 'finish') { if (d > 51) this.walking = true; else if (d < 45) this.walking = false; return this.walking ? this.toward(e.x, e.y) : [0, 0]; }
+    const at = Math.atan2(e.y - p.y, e.x - p.x), left = this.next >= 0 ? e.move.blows[this.next].at - e.t : 9;
+    const slam = e.planned && e.move === CURVE_MOVES.results; if (f === 'swing' || e.planned && !slam) { if (d > 70) return this.toward(e.x, e.y); if (p.state === 'guard' || left < 0.12) return [0, 0]; this.pace = 0.42; return this.head(at + this.side * (d < 48 ? 2 : 1.5)); }
+    if (f === 'slow') { if (left < 0.3) return [0, 0]; if (d > 100) { p.faceToward(e.x, e.y); return [0, 0]; } this.pace = 0.6; return this.head(this.steer(at, d)); }
+    const far = this.lure ? 162 : 98; if (d > far + 24) return this.toward(e.x, e.y); if (d > far) this.rest = true; else if (d < far - 24) this.rest = false;   // now and then she runs right across the room, and it comes charging after her
+    if (this.rest) { p.faceToward(e.x, e.y); return [0, 0]; } return this.head(this.steer(at, d));   // far enough: she turns round and waits for it
   },
-  way(action) {
-    if (action !== 'dodge') return this.toward(enemy.x, enemy.y); const p = player, e = enemy, b = this.next >= 0 && e.move.blows[this.next], [hx, hy] = b && b.over ? e.slamPoint() : [e.x, e.y], ed = Math.hypot(e.x - p.x, e.y - p.y) || 1; let best = [0, 1], top = -1e9;
-    for (let k = 0; k < 8; k++) {                              // clear of the blow, not through the enemy, and not into a corner
-      const ix = Math.round(Math.cos(k * Math.PI / 4)), iy = Math.round(Math.sin(k * Math.PI / 4)), n = Math.hypot(ix, iy), q = { x: p.x + ix / n * COMBAT.dodge.distance, y: p.y + iy / n * COMBAT.dodge.distance, r: p.r }; confine(q);
-      const v = Math.min(80, Math.hypot(q.x - hx, q.y - hy)) - Math.hypot(q.x - CX, q.y - CY) * 0.12 - ((ix * (e.x - p.x) + iy * (e.y - p.y)) / n / ed > 0.3 ? 200 : 0); if (v > top) { top = v; best = [ix, iy]; }
+  steer(at, d) {
+    const p = player, e = enemy, gone = this.goal && Math.hypot(this.goal[0] - p.x, this.goal[1] - p.y);
+    if (!this.goal || gone < 26 || time - this.goalAt > 3.5 || time < this.goalAt) {
+      const L = []; for (let k = 0; k < 10; k++) { const a = k / 10 * TAU, x = CX + Math.cos(a) * 205, y = CY + Math.sin(a) * 82; L.push([x, y, Math.min(260, Math.hypot(x - p.x, y - p.y)) + Math.hypot(x - e.x, y - e.y) * 0.5 + Math.random() * 90]); }
+      this.goal = L.sort((a, b) => b[2] - a[2])[0]; this.goalAt = time;
     }
-    return best;
+    let g = Math.atan2(this.goal[1] - p.y, this.goal[0] - p.x); const off = angDiff(g, at); if (d < 100 && Math.abs(off) < 1.05) g = at + (off < 0 ? -1.15 : 1.15); return g;   // round it, never through it
+  },
+  head(a) { if (time - this.dirAt > 0.13 || time < this.dirAt || !this.dirAt) { const q = Math.round(a / (Math.PI / 4)) * Math.PI / 4; this.dir = [Math.round(Math.cos(q)), Math.round(Math.sin(q))]; this.dirAt = time; } return this.dir; },
+  way(action) {
+    if (action !== 'dodge') return this.toward(enemy.x, enemy.y); const p = player, e = enemy, b = this.next >= 0 && e.move.blows[this.next], [hx, hy] = b && b.over ? e.slamPoint() : [e.x, e.y], ed = Math.hypot(e.x - p.x, e.y - p.y) || 1, L = [];
+    for (let k = 0; k < 8; k++) {                              // clear of the blow, not through the enemy, and not into a wall
+      const ix = Math.round(Math.cos(k * Math.PI / 4)), iy = Math.round(Math.sin(k * Math.PI / 4)), n = Math.hypot(ix, iy), q = { x: p.x + ix / n * COMBAT.dodge.distance, y: p.y + iy / n * COMBAT.dodge.distance, r: p.r }; confine(q);
+      L.push({ k, w: [ix, iy], v: Math.min(80, Math.hypot(q.x - hx, q.y - hy)) - Math.hypot(q.x - CX, q.y - CY) * 0.05 - ((ix * (e.x - p.x) + iy * (e.y - p.y)) / n / ed > 0.35 ? 200 : 0) });
+    }
+    const top = Math.max(...L.map(q => q.v)), good = L.filter(q => q.v > top - 14), fresh = good.filter(q => q.k !== this.lastWay), pick = (fresh.length ? fresh : good)[Math.floor(Math.random() * (fresh.length || good.length))]; this.lastWay = pick.k; this.goal = null; return pick.w;   // any good way out, but not the same one twice
   },
   /* the instruction, under the floor: [words, colour, flashing, how much of the wait is left, how much of that is the moment] */
   get cue() {
@@ -3379,6 +3407,13 @@ const Title = {
     // Serafina's puppy leads, Gunda is always a little behind
     this.pups.forEach((p, i) => { const v = i ? 92 : 105; p.t += STEP; if (p.mode === 'run') { p.x += p.dir * v * STEP; p.pace += v * STEP; if ((p.dir > 0 && p.x > (i ? 520 : 580)) || (p.dir < 0 && p.x < (i ? 120 : 60))) { p.mode = 'sit'; p.t = 0; } else if (p.t > 1.6 && Math.abs(p.x - (i ? 250 : 320)) < 2 && !p.barked) { p.mode = 'bark'; p.t = 0; p.barked = true; } } else if (p.t > (p.mode === 'sit' ? 2.6 : 1.5)) { if (p.mode === 'sit') { p.dir = -p.dir; p.barked = false; } p.mode = 'run'; p.t = 0; } });
   },
+  /* under the name: which edition this is; at the bottom: the way to the other one */
+  edition() {
+    const big = (s, y, k, col) => { const im = textImage(s.toUpperCase(), col, true); ctx.drawImage(im, Math.round(W / 2 - im.width * k / 2), y, im.width * k, im.height * k); return im.width * k; }, hard = Touch.hard, a = ctx.globalAlpha, w = big(hard ? 'Hardcore Edition' : 'Casual Edition', 67, 2, hard ? '#ff8a7a' : '#ffe58a');
+    for (const s of [-1, 1]) { const x = W / 2 + s * (w / 2 + 9); if (hard) { ctx.fillStyle = '#dc3f4d'; for (let k = -3; k <= 3; k++) ctx.fillRect(x - (3 - Math.abs(k)), 73 + k, 7 - Math.abs(k) * 2, 1); } else ctx.drawImage(DAISY(5, 1, 0), Math.round(x) - 10, 63); }
+    if (!Touch.linked) return; const l = Touch.LINK; ctx.globalAlpha = a * 0.72; ctx.fillStyle = '#0e0a1c'; ctx.fillRect(l.x - l.w, l.y, l.w * 2, l.h); ctx.globalAlpha = a; const v = big(hard ? 'Casual Edition' : 'Hardcore Edition', l.y + 2, 2, '#8fe8ff'); ctx.fillStyle = '#8fe8ff'; ctx.fillRect(Math.round(W / 2 - v / 2) + 2, l.y + 17, v - 4, 1);
+    textOutlined(hard ? 'One-tap controls for touch screens' : 'The PC version: full controls, keyboard and mouse', W / 2, l.y + 21, '#ffffff', 0.5);
+  },
   rockets: [], SKYAT: [165, 284, 362, 482], rocket(r) { const u = r.t / 0.62; return [r.x + (this.SKYAT[r.s] - r.x) * u, r.y + (104 - r.y) * easeOut(u) + Math.sin(u * 20) * 2]; },
   ring(kind) {                                                // small and bright: this is a playground, not a fight
     const M = Music, ac = M.ac; if (!ac || ac.state !== 'running') return; const t = ac.currentTime + 0.002, o = { dest: M.fore, wet: true }, notes = { petal: [74, 78, 81, 86], bat: [81, 86], ward: [90, 86, 81, 78], rise: [62, 66, 69, 74, 78, 81], sky: [86, 90, 93, 98, 93, 90], twirl: [78, 83, 86] }[kind];
@@ -4922,7 +4957,7 @@ function playerPixel(alpha) {                                 // whole-pixel pos
 const CREDIT = 'Developed by Divyesh Nath Tripathi';
 function drawCredit() {
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
-  if (Title.on) { ctx.globalAlpha = clamp((Title.t - 1.2) / 0.6, 0, 1); textOutlined(CREDIT, W / 2, 69, '#ffffff', 0.5); }
+  if (Title.on) { ctx.globalAlpha = clamp((Title.t - 1.2) / 0.6, 0, 1); const ed = Touch.on || Touch.hard; textOutlined(CREDIT, W / 2, ed ? 83 : 69, '#ffffff', 0.5); if (ed) Title.edition(); }
   else { ctx.globalAlpha = 0.6; textOutlined(CREDIT, W / 2, 354, '#d5dae6', 0.5); }
   ctx.restore();
 }
